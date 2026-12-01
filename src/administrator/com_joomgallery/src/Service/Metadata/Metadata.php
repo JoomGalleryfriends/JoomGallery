@@ -38,7 +38,7 @@ class Metadata implements MetadataInterface
    *
    * @return  array<int, Registry> Important and complete metadata registries
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   public function renderPrep($imgmetadata, $importantMetadataKeys = []): array
   {
