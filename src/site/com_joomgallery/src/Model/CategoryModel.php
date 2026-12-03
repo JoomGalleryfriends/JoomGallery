@@ -376,11 +376,15 @@ class CategoryModel extends JoomItemModel
   /**
    * Method to get the images in this category.
    *
+   * @param   bool  $all  True to load all images of the category in the order of the category view,
+   *                      ignoring its pagination. Only a reduced set of fields is loaded.
+   *                      (used for the navigation in the image view)
+   *
    * @return  array|false    Array of images on success, false on failure.
    *
    * @throws \Exception
    */
-  public function getImages()
+  public function getImages(bool $all = false)
   {
     if($this->item === null)
     {
@@ -392,10 +396,31 @@ class CategoryModel extends JoomItemModel
 
     // Select fields to load
     $fields = ['id', 'alias', 'catid', 'title', 'description', 'filename', 'filesystem', 'author', 'date', 'hits', 'votes', 'votesum'];
+
+    if($all)
+    {
+      $fields = ['id', 'alias', 'catid', 'title', 'filename', 'filesystem'];
+    }
+
     $fields = $this->addColumnPrefix('a', $fields);
 
     // Apply preselected filters and fields selection for images
     $this->setImagesModelState($listModel, $fields);
+
+    if($all)
+    {
+      // Ignore the pagination of the category view
+      $listModel->setState('list.limit', '0');
+      $listModel->setState('list.start', 0);
+
+      // Add the id as tie-breaker to get a stable order
+      $ordering = (string) $listModel->getState('list.fullordering', '');
+
+      if($ordering !== '' && stripos($ordering, 'RAND') === false)
+      {
+        $listModel->setState('list.fullordering', $ordering . ', a.id ASC');
+      }
+    }
 
     // Get images
     $items = $listModel->getItems();

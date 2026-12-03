@@ -164,17 +164,46 @@ class ImageModel extends JoomAdminModel
 
     return $this->item;
   }
-  /** Get adjacent images in the originating frontend list. */
-  public function getNavigation(string $origin = 'category'): array
+  /**
+   * Get adjacent images in the originating frontend list.
+   *
+   * With the origin 'category' all images of the category are taken into account
+   * (not only the page shown in the category view) in the order of the category view.
+   * Position, mini gallery window and first/last image are only available for this origin
+   * and only if the category view is not sorted randomly.
+   *
+   * @param   string  $origin  Originating list ('category' or 'gallery')
+   * @param   int     $window  Number of images in the mini gallery window, including the current image (0: none, max. 9)
+   * @param   bool    $edges   True to also determine the first and the last image
+   *
+   * @return  array   Keys: previous, next, first, last, items, currentIndex, position, total
+   *
+   * @since   4.5.0
+   */
+
+  public function getNavigation(string $origin = 'category', int $window = 0, bool $edges = false): array
   {
     $item       = $this->getItem();
-    $navigation = ['previous' => null, 'next' => null];
+    $navigation = [
+      'previous'     => null,
+      'next'         => null,
+      'first'        => null,
+      'last'         => null,
+      'items'        => [],
+      'currentIndex' => 0,
+      'position'     => 0,
+      'total'        => 0,
+    ];
+
     try
     {
+      $extended = false;
+
       if($origin === 'gallery')
       {
         $listModel = $this->component->getMVCFactory()->createModel('gallery', 'site');
         $listModel->getItem();
+        $items = array_values((array) $listModel->getImages());
       }
       else
       {
@@ -190,16 +219,51 @@ class ImageModel extends JoomAdminModel
         $listModel->addComponentParams($categoryId);
         $listModel->setState('category.id', $categoryId);
         $listModel->getItem($categoryId);
+
+        // Load all images of the category, not only the page of the category view.
+        //  This might be a performance issue for categories with many images, but it is the only way to get a stable order and position.
+        $items = array_values((array) $listModel->getImages(true));
+
+        // A random order has no stable neighbours, position or window
+        $order    = (string) $listModel->getParams()['configs']->get('jg_category_view_ord_images', 'a.date ASC', 'string');
+        $extended = stripos($order, 'RAND') === false;
       }
-      $items = array_values((array) $listModel->getImages());
+
+      $index = null;
 
       foreach($items as $position => $listItem)
       {
         if((int) $listItem->id === (int) $item->id)
         {
-          $navigation['previous'] = $items[$position - 1] ?? null;
-          $navigation['next']     = $items[$position + 1] ?? null;
+          $index = $position;
           break;
+        }
+      }
+
+      if($index === null)
+      {
+        return $navigation;
+      }
+
+      $last = \count($items) - 1;
+
+      $navigation['previous'] = $items[$index - 1] ?? null;
+      $navigation['next']     = $items[$index + 1] ?? null;
+
+      if($extended)
+      {
+        $navigation['position'] = $index + 1;
+        $navigation['total']    = \count($items);
+
+        if($edges)
+        {
+          $navigation['first'] = $index > 0 ? $items[0] : null;
+          $navigation['last']  = $index < $last ? $items[$last] : null;
+        }
+
+        if($window > 1)
+        {
+          [$navigation['items'], $navigation['currentIndex']] = $this->getNavigationWindow($items, $index, $window);
         }
       }
     }
@@ -209,6 +273,48 @@ class ImageModel extends JoomAdminModel
     }
 
     return $navigation;
+  }
+
+  /**
+   * Get the neighbouring images around the current image (mini gallery).
+   *
+   * Near the start or the end of the list the window is filled up from the other side.
+   *
+   * @param   array  $items   List of all images
+   * @param   int    $index   Position of the current image in the list
+   * @param   int    $window  Number of images in the window including the current image
+   *
+   * @return  array  Images of the window and the position of the current image inside of it
+   *
+   * @since   4.5.0
+   */
+  protected function getNavigationWindow(array $items, int $index, int $window): array
+  {
+    $window = min(9, $window);
+
+    if($window % 2 === 0)
+    {
+      $window++;
+    }
+
+    $availBefore = $index;
+    $availAfter  = \count($items) - $index - 1;
+    $wantBefore  = intdiv($window - 1, 2);
+    $wantAfter   = $window - 1 - $wantBefore;
+
+    if($availBefore < $wantBefore)
+    {
+      $wantAfter += $wantBefore - $availBefore;
+    }
+    elseif($availAfter < $wantAfter)
+    {
+      $wantBefore += $wantAfter - $availAfter;
+    }
+
+    $wantBefore = min($wantBefore, $availBefore);
+    $wantAfter  = min($wantAfter, $availAfter);
+
+    return [\array_slice($items, $index - $wantBefore, $wantBefore + $wantAfter + 1), $wantBefore];
   }
 
   /**
