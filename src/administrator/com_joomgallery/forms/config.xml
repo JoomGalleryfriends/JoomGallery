@@ -1548,6 +1548,54 @@
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
+        <field
+            name="jg_detail_view_show_position"
+            type="radio"
+            label="COM_JOOMGALLERY_CONFIG_DETAIL_SHOW_POSITION"
+            description="COM_JOOMGALLERY_CONFIG_DETAIL_SHOW_POSITION_DESC"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_navigation_thumbs"
+            type="list"
+            label="COM_JOOMGALLERY_CONFIG_DETAIL_NAVIGATION_THUMBS"
+            description="COM_JOOMGALLERY_CONFIG_DETAIL_NAVIGATION_THUMBS_DESC"
+            default="0"
+            validate="options">
+            <option value="0">JNO</option>
+            <option value="3">3</option>
+            <option value="5">5</option>
+            <option value="7">7</option>
+            <option value="9">9</option>
+        </field>
+        <field
+            name="jg_detail_view_navigation_thumbsize"
+            type="number"
+            label="COM_JOOMGALLERY_CONFIG_DETAIL_NAVIGATION_THUMBSIZE"
+            description="COM_JOOMGALLERY_CONFIG_DETAIL_NAVIGATION_THUMBSIZE_DESC"
+            default="100"
+            min="50"
+            max="200"
+            step="10"
+            validate="number"
+            filter="integer"
+            showon="jg_detail_view_navigation_thumbs:3,5,7,9" />
+        <field
+            name="jg_detail_view_navigation_first_last"
+            type="radio"
+            label="COM_JOOMGALLERY_CONFIG_DETAIL_NAVIGATION_FIRST_LAST"
+            description="COM_JOOMGALLERY_CONFIG_DETAIL_NAVIGATION_FIRST_LAST_DESC"
+            default="0"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            showon="jg_detail_view_navigation_thumbs:3,5,7,9">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
         <field name="jg_detail_view_show_copyright"
                type="radio"
                label="COM_JOOMGALLERY_CONFIG_DETAIL_SHOW_COPYRIGHT"

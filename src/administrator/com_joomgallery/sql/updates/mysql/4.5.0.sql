@@ -36,3 +36,7 @@ ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_overlay_text` VARCHAR
 ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_image_ratio` VARCHAR(25) NOT NULL DEFAULT "original" AFTER `jg_uikit_gallery_overlay_text`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_title_position` VARCHAR(25) NOT NULL DEFAULT "overlay" AFTER `jg_uikit_gallery_image_ratio`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_button_text` VARCHAR(100) NOT NULL DEFAULT "View" AFTER `jg_uikit_gallery_title_position`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_show_position` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_detail_view_metadata_keys`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_navigation_thumbs` TINYINT(1) NOT NULL DEFAULT 0 AFTER `jg_detail_view_show_position`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_navigation_thumbsize` INT NOT NULL DEFAULT 100 AFTER `jg_detail_view_navigation_thumbs`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_navigation_first_last` TINYINT(1) NOT NULL DEFAULT 0 AFTER `jg_detail_view_navigation_thumbsize`;
