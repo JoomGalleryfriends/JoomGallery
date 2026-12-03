@@ -180,6 +180,7 @@ class ImageModel extends JoomAdminModel
    *
    * @since   4.5.0
    */
+
   public function getNavigation(string $origin = 'category', int $window = 0, bool $edges = false): array
   {
     $item       = $this->getItem();
@@ -202,7 +203,7 @@ class ImageModel extends JoomAdminModel
       {
         $listModel = $this->component->getMVCFactory()->createModel('gallery', 'site');
         $listModel->getItem();
-      $items = array_values((array) $listModel->getImages());
+        $items = array_values((array) $listModel->getImages());
       }
       else
       {
@@ -219,7 +220,8 @@ class ImageModel extends JoomAdminModel
         $listModel->setState('category.id', $categoryId);
         $listModel->getItem($categoryId);
 
-        // Load all images of the category, not only the page of the category view
+        // Load all images of the category, not only the page of the category view.
+        //  This might be a performance issue for categories with many images, but it is the only way to get a stable order and position.
         $items = array_values((array) $listModel->getImages(true));
 
         // A random order has no stable neighbours, position or window

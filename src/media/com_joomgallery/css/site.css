@@ -542,8 +542,6 @@ select.disabled {
 .jg-detail__thumb.is-current {
   border: 3px solid var(--bs-primary, #0d6efd);
   opacity: 1;
-	outline: 2px solid var(--bs-primary, #0d6efd); 
-	outline-offset: 2px;
 }
 .jg-detail__thumb:hover,
 .jg-detail__thumb:focus-visible {
@@ -575,22 +573,6 @@ select.disabled {
 .jg-detail__position {
   margin-top: 0.5rem;
   text-align: center;
-}
-/* Narrow container: hide the thumbnails far away from the current image */
-@container jg-nav (max-width: 41.99rem) {
-  .jg-detail__thumbs > li[data-distance="4"] {
-    display: none;
-  }
-}
-@container jg-nav (max-width: 31.99rem) {
-  .jg-detail__thumbs > li[data-distance="3"] {
-    display: none;
-  }
-}
-@container jg-nav (max-width: 21.99rem) {
-  .jg-detail__thumbs > li[data-distance="2"] {
-    display: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .jg-detail__thumb {
