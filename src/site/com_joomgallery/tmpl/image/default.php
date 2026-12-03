@@ -46,6 +46,10 @@ $show_comment_btn    = $this->params['configs']->get('jg_detail_view_show_commen
 $show_favorite_btn   = $this->params['configs']->get('jg_detail_view_show_favorite_btn', 1, 'INT');
 $show_share_btn      = $this->params['configs']->get('jg_detail_view_show_share_btn', 1, 'INT');
 $meta_keys           = $this->params['configs']->get('jg_detail_view_metadata_keys', 'Model,Make,DateTimeOriginal,DateTime', 'STRING');
+$show_position       = $this->params['configs']->get('jg_detail_view_show_position', 1, 'INT');
+$nav_thumbs          = $this->params['configs']->get('jg_detail_view_navigation_thumbs', 0, 'INT');
+$nav_thumb_size      = $this->params['configs']->get('jg_detail_view_navigation_thumbsize', 100, 'INT');
+$nav_first_last      = $this->params['configs']->get('jg_detail_view_navigation_first_last', 0, 'INT');
 $frontend_framework  = $this->params['configs']->get('jg_gallery_view_framework', 'joomla', 'STRING');
 $is_yootheme         = $frontend_framework === 'yootheme';
 $button_class        = $is_yootheme ? 'uk-button uk-button-default uk-button-small' : 'btn btn-outline-primary';
@@ -128,6 +132,26 @@ elseif($backView === 'gallery' || preg_match('#(?:^|/)gallery(?:/|$)#i', $backPa
 // Tags
 $tagLayout = new FileLayout('joomgallery.content.tags');
 $tags      = !empty((array) ($this->item->tags ?? [])) ? $tagLayout->render($this->item->tags) : '';
+
+// Position counter and mini gallery
+$navigationHtml = '';
+
+if(!empty($this->navigation['total']) && ($show_position || $nav_thumbs > 1))
+{
+  $navigationLayout = new FileLayout('joomgallery.content.navigation');
+  $navigationHtml   = $navigationLayout->render(
+      [
+        'navigation'  => $this->navigation,
+        'returnToken' => $returnToken,
+        'options'     => [
+          'position'  => (bool) $show_position,
+          'thumbs'    => (int) $nav_thumbs,
+          'thumbSize' => (int) $nav_thumb_size,
+          'firstLast' => (bool) $nav_first_last,
+        ],
+      ]
+  );
+}
 
 // Image Metadata
 $this->component->createMetadata($this->params['configs']->get('jg_metaprocessor', 'php'));
@@ -397,6 +421,11 @@ ob_start(); ?>
 
   <div class="<?php echo $content_class; ?>">
     <?php $renderModules('jg_image_bottom'); ?>
+		
+    <?php // Position counter and mini gallery ?>
+    <?php if($navigationHtml !== '') : ?>
+      <?php echo $navigationHtml; ?>
+    <?php endif; ?>
 
     <div class="<?php echo $action_class; ?>" aria-label="Image actions">
       <?php if($show_favorite_btn) : ?>

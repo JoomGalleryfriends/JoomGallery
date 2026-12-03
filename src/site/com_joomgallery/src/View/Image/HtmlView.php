@@ -156,7 +156,12 @@ class HtmlView extends JoomGalleryView
     {
       $this->backUrl = Route::_('index.php?option=' . _JOOM_OPTION . '&view=category&id=' . (int) $this->item->catid);
     }
-    $this->navigation = $model->getNavigation($this->originView);
+    $configs          = $this->params['configs'];
+    $this->navigation = $model->getNavigation(
+      $this->originView,
+      (int) $configs->get('jg_detail_view_navigation_thumbs', 0, 'INT'),
+      (bool) $configs->get('jg_detail_view_navigation_first_last', 0, 'INT')
+    );
   }
   /**
    * Prepares the document
