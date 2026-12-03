@@ -140,16 +140,16 @@ if(!empty($this->navigation['total']) && ($show_position || $nav_thumbs > 1))
 {
   $navigationLayout = new FileLayout('joomgallery.content.navigation');
   $navigationHtml   = $navigationLayout->render(
-      [
-        'navigation'  => $this->navigation,
-        'returnToken' => $returnToken,
-        'options'     => [
-          'position'  => (bool) $show_position,
-          'thumbs'    => (int) $nav_thumbs,
-          'thumbSize' => (int) $nav_thumb_size,
-          'firstLast' => (bool) $nav_first_last,
-        ],
-      ]
+    [
+      'navigation'  => $this->navigation,
+      'returnToken' => $returnToken,
+      'options'     => [
+        'position'  => (bool) $show_position,
+        'thumbs'    => (int) $nav_thumbs,
+        'thumbSize' => (int) $nav_thumb_size,
+        'firstLast' => (bool) $nav_first_last,
+      ],
+    ]
   );
 }
 
@@ -405,7 +405,7 @@ ob_start(); ?>
 
   <?php $renderModules('jg_image_top'); ?>
 
-  <div class="<?php echo $stage_class; ?>">
+  <div id="jg-detail-stage" class="<?php echo $stage_class; ?>">
     <?php if($previousUrl) : ?>
       <a class="jg-detail__nav jg-detail__nav--prev <?php echo $is_yootheme ? 'uk-icon-button uk-position-center-left uk-margin-small-left' : 'btn btn-light rounded-circle position-absolute top-50 start-0 translate-middle-y ms-2 shadow'; ?>" href="<?php echo $previousUrl; ?>" aria-label="<?php echo Text::_('JPREV'); ?>"><i class="icon-chevron-left" aria-hidden="true"></i></a>
     <?php endif; ?>
@@ -421,7 +421,7 @@ ob_start(); ?>
 
   <div class="<?php echo $content_class; ?>">
     <?php $renderModules('jg_image_bottom'); ?>
-		
+
     <?php // Position counter and mini gallery ?>
     <?php if($navigationHtml !== '') : ?>
       <?php echo $navigationHtml; ?>
