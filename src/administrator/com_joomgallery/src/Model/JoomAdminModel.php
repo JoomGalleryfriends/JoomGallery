@@ -708,7 +708,7 @@ abstract class JoomAdminModel extends AdminModel
     }
 
     $parentId = $this->type === 'image' ? (int) $record->catid : (int) $record->parent_id;
-    $parent = $parentId > 0 ? JoomHelper::getRecord('category', $parentId) : false;
+    $parent   = $parentId > 0 ? JoomHelper::getRecord('category', $parentId) : false;
 
     return $this->canCreate($parent) && $this->canCreate($destination);
   }

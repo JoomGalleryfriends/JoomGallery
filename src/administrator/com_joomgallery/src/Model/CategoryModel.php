@@ -402,16 +402,16 @@ class CategoryModel extends JoomAdminModel
 
     // A copy is always a new record, authorized with create permission.
     $taskParts = explode('.', (string) $app->input->get('task', '', 'cmd'));
-    $isCopy = end($taskParts) === 'save2copy';
-    $sourceId = $isCopy ? $app->input->getInt('origin_id', 0) : 0;
+    $isCopy    = end($taskParts) === 'save2copy';
+    $sourceId  = $isCopy ? $app->input->getInt('origin_id', 0) : 0;
 
     $destinationId = (int) ($data['parent_id'] ?? 0);
-    $destination = $destinationId > 0 ? JoomHelper::getRecord('category', $destinationId) : false;
-    $allowed = false;
+    $destination   = $destinationId > 0 ? JoomHelper::getRecord('category', $destinationId) : false;
+    $allowed       = false;
 
     if($isCopy && (int) $pk === 0 && $sourceId > 0)
     {
-      $source = $this->getTable();
+      $source  = $this->getTable();
       $allowed = $source->load($sourceId) && $this->canCopy($source, $destination);
     }
     elseif(!$isCopy && (int) $pk === 0)

@@ -224,7 +224,7 @@ class JoomFormController extends BaseFormController
 
         $parentId = (int) ($data['parent_id'] ?? 0);
 
-        return $parentId > 0 && $this->getModel('Category', 'Administrator')->canCreate(JoomHelper::getRecord('category', $parentId));
+          return $parentId > 0 && $this->getModel('Category', 'Administrator')->canCreate(JoomHelper::getRecord('category', $parentId));
         break;
 
       case 'userimage':
@@ -237,7 +237,7 @@ class JoomFormController extends BaseFormController
 
         $parentId = (int) ($data['catid'] ?? 0);
 
-        return $parentId > 0 && $this->getModel('Image', 'Administrator')->canCreate(JoomHelper::getRecord('category', $parentId));
+          return $parentId > 0 && $this->getModel('Image', 'Administrator')->canCreate(JoomHelper::getRecord('category', $parentId));
         break;
 
       default:
@@ -261,10 +261,10 @@ class JoomFormController extends BaseFormController
    */
   protected function allowEdit($data = [], $key = 'id')
   {
-    $id = (int) ($data[$key] ?? 0);
+    $id    = (int) ($data[$key] ?? 0);
     $parts = explode('.', $this->context);
-    $type = $parts[0] === _JOOM_OPTION ? ($parts[1] ?? '') : $parts[0];
-    $type = ['userimage' => 'image', 'usercategory' => 'category'][$type] ?? $type;
+    $type  = $parts[0] === _JOOM_OPTION ? ($parts[1] ?? '') : $parts[0];
+    $type  = ['userimage' => 'image', 'usercategory' => 'category'][$type] ?? $type;
 
     if(\in_array($type, ['image', 'category'], true))
     {
@@ -273,7 +273,7 @@ class JoomFormController extends BaseFormController
         return false;
       }
 
-      $model = $this->getModel(ucfirst($type), 'Administrator');
+      $model  = $this->getModel(ucfirst($type), 'Administrator');
       $record = $model->getTable();
 
       return $record->load($id) && $model->canEdit($record);
