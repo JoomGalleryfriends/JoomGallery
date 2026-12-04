@@ -118,12 +118,19 @@ class UsercategoryController extends JoomFormController // FormController
    */
   public function save($key = null, $urlVar = null): bool
   {
+    // Check for request forgeries.
+    $this->checkToken();
 
     // Get the user data.
     $data = $this->input->post->get('jform', [], 'array');
 
     // save, save2copy save2new, saveAndClose
     $task = $this->getTask();
+
+    if(empty($key))
+    {
+      $key = 'id';
+    }
 
     // To avoid data collisions the urlVar may be different from the primary key.
     if(empty($urlVar))
@@ -144,7 +151,20 @@ class UsercategoryController extends JoomFormController // FormController
     // General return for save on existing item with no side task
     $returnPage = base64_encode($this->getReturnPage('usercategories'));
     $baseLink   = 'index.php?option=com_joomgallery&view=usercategory&layout=editCat&id='
-      . (int) $data['id'] . '&return=' . $returnPage;
+      . $recordId . '&return=' . $returnPage;
+
+    // The submitted primary key must match the record used for authorization.
+    $submittedId = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+    if($submittedId === false || $submittedId !== $recordId)
+    {
+      $this->setMessage(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
+      $this->setRedirect(Route::_($baseLink, false));
+
+      return false;
+    }
+
+    $data['id'] = $recordId;
 
     // Access check
     if(!$this->acl->checkACL('edit', 'category', $recordId))
@@ -205,7 +225,12 @@ class UsercategoryController extends JoomFormController // FormController
       $this->setRedirect(Route::_($baseLink, false));
 
       $this->redirect();
+
+      return false;
     }
+
+    // Preserve the authorized record, except for the explicit save-as-copy operation.
+    $validData['id'] = $task === 'save2copy' ? 0 : $recordId;
 
     // Attempt to save the data.
     if(!$model->save($validData))
