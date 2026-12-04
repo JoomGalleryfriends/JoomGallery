@@ -166,8 +166,13 @@ class UsercategoryController extends JoomFormController // FormController
 
     $data['id'] = $recordId;
 
-    // Access check
-    if(!$this->acl->checkACL('edit', 'category', $recordId))
+    // Updates require edit; new categories and copies require create.
+    $sourceId = $task === 'save2copy' ? $recordId : 0;
+    $isCreate = $recordId === 0 || $task === 'save2copy';
+
+    // Source records and move/copy destinations are checked again by the model.
+    if(($task === 'save2copy' && $sourceId <= 0)
+      || !($isCreate ? $this->allowAdd($data) : $this->allowEdit($data, 'id')))
     {
       $this->setMessage(Text::_('JLIB_APPLICATION_ERROR_EDIT_NOT_PERMITTED'), 'error');
       $this->setRedirect(Route::_($baseLink, false));
@@ -178,8 +183,7 @@ class UsercategoryController extends JoomFormController // FormController
     // save2copy prepared but leaves actual item checked out
     if($task === 'save2copy')
     {
-      // Missing save of old values
-      // ToDo: check code in joomla.categories
+      $this->input->set('origin_id', $recordId);
       $data['id'] = 0;
     }
 

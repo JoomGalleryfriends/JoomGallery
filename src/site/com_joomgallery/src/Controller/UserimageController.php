@@ -269,10 +269,10 @@ class UserimageController extends JoomFormController
     $model   = $this->getModel();
     $data    = $this->input->post->get('jform', [], 'array');
     $context = (string) _JOOM_OPTION . '.' . $this->context . '.replace';
-    $id      = \intval($data['id']);
+    $id      = (int) ($data['id'] ?? 0);
 
     // Access check.
-    if(!$this->allowSave($data, $id))
+    if($id <= 0 || !$this->allowEdit($data, 'id'))
     {
       $this->setMessage(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
       $this->component->addLog(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error', 'jerror');
@@ -330,6 +330,9 @@ class UserimageController extends JoomFormController
 
       return false;
     }
+
+    // Keep replacement bound to the image that passed authorization.
+    $validData['id'] = $id;
 
     // Attempt to replace the image.
     if(!$model->replace($validData))
