@@ -272,7 +272,7 @@ abstract class Migration implements MigrationInterface
     // Reorder the queue if queue is not empty
     if(property_exists($migrateable, 'queue') && !empty($migrateable->queue))
     {
-      $queue = (array) $migrateable->get('queue', []);
+      $queue = isset($migrateable->queue) ? (array) $migrateable->queue : [];
       $query->where($db->quoteName($primarykey) . ' IN (' . implode(',', $queue) . ')');
     }
 
@@ -1460,7 +1460,7 @@ abstract class Migration implements MigrationInterface
 
     foreach($this->migrateables as $key => $migrateable)
     {
-      if($migrateable->get('type', false) === $type)
+      if(isset($migrateable->type) && ($migrateable->type === $type))
       {
         break;
       }
@@ -1487,8 +1487,8 @@ abstract class Migration implements MigrationInterface
     {
       // Get list of used ids from source database
       $srcQuery = $db->getQuery(true);
-      $srcQuery->select($db->quoteName($migrateable->get('src_pk'), 'id'))
-               ->from($db->quoteName($migrateable->get('src_table')));
+      $srcQuery->select($db->quoteName(isset($migrateable->src_pk) ? $migrateable->src_pk : 'id'))
+               ->from($db->quoteName($migrateable->src_table));
       $srcQuery_string = trim($srcQuery->__toString());
 
       // Get a list of ids used in both source and destination
@@ -1505,8 +1505,8 @@ abstract class Migration implements MigrationInterface
 
       // Get list of used ids from the source database
       $query = $src_db->getQuery(true);
-      $query->select($db->quoteName($migrateable->get('src_pk'), 'id'))
-            ->from($db->quoteName($migrateable->get('src_table')));
+      $query->select($db->quoteName(isset($migrateable->src_pk) ? $migrateable->src_pk : 'id'))
+            ->from($db->quoteName($migrateable->src_table));
       $src_db->setQuery($query);
 
       // Load list from source database
