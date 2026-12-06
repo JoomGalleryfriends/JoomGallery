@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <form>
+  <field name="aiint_note"
+         type="note"
+         description="COM_JOOMGALLERY_CONFIG_AIINT_NOTE_LONG" />
   <field name="jg_aiint_key"
          type="textarea"
          default=""

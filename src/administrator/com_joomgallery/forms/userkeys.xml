@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <form>
   <fieldset name="credentials" label="COM_JOOMGALLERY_USERKEYS_FIELDSET_LABEL">
+    <field name="aiint_note"
+           type="note"
+           description="COM_JOOMGALLERY_CONFIG_AIINT_NOTE_LONG" />
     <field name="jg_aiint_key"
            type="textarea"
            rows="2"
