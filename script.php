@@ -110,7 +110,7 @@ class com_joomgalleryInstallerScript extends InstallerScript
   public function preflight($type, $parent)
   {
     // Only proceed if Joomla meets the minimum requirements
-    if(version_compare(JVERSION, '4.0.0', '<'))
+    if(version_compare(JVERSION, '5.0.0', '<'))
     {
       Factory::getApplication()->enqueueMessage(Text::sprintf('COM_JOOMGALLERY_ERROR_JOOMLA_COMPATIBILITY', '4.x', JVERSION), 'error');
       Log::add(Text::sprintf('COM_JOOMGALLERY_ERROR_JOOMLA_COMPATIBILITY', '4.x', JVERSION), 8, 'joomgallery');
