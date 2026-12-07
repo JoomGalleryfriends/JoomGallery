@@ -214,6 +214,7 @@ class JoomFormController extends BaseFormController
 
     switch($parts[$key])
     {
+      case 'usercategory':
       case 'category':
         if($this->task == 'add')
         {
@@ -221,12 +222,12 @@ class JoomFormController extends BaseFormController
           return true;
         }
 
-        $parent_id = $data['parent_id'] ?: 1;
-        $cat_id    = $data['id'] ?: 0;
+        $parentId = (int) ($data['parent_id'] ?? 0);
 
-          return $this->getAcl()->checkACL('add', 'category', $cat_id, $parent_id, true);
+          return $parentId > 0 && $this->getModel('Category', 'Administrator')->canCreate(JoomHelper::getRecord('category', $parentId));
         break;
 
+      case 'userimage':
       case 'image':
         if($this->task == 'add' || $this->task == 'multipleadd')
         {
@@ -234,10 +235,9 @@ class JoomFormController extends BaseFormController
           return true;
         }
 
-        $catid = $data['catid'] ?: 1;
-        $imgid = $data['id'] ?: 0;
+        $parentId = (int) ($data['catid'] ?? 0);
 
-          return $this->getAcl()->checkACL('add', 'image', $imgid, $catid, true);
+          return $parentId > 0 && $this->getModel('Image', 'Administrator')->canCreate(JoomHelper::getRecord('category', $parentId));
         break;
 
       default:
@@ -261,7 +261,24 @@ class JoomFormController extends BaseFormController
    */
   protected function allowEdit($data = [], $key = 'id')
   {
-    $id         = $data['id'];
+    $id    = (int) ($data[$key] ?? 0);
+    $parts = explode('.', $this->context);
+    $type  = $parts[0] === _JOOM_OPTION ? ($parts[1] ?? '') : $parts[0];
+    $type  = ['userimage' => 'image', 'usercategory' => 'category'][$type] ?? $type;
+
+    if(\in_array($type, ['image', 'category'], true))
+    {
+      if($id <= 0)
+      {
+        return false;
+      }
+
+      $model  = $this->getModel(ucfirst($type), 'Administrator');
+      $record = $model->getTable();
+
+      return $record->load($id) && $model->canEdit($record);
+    }
+
     $use_parent = false;
     $parent_id  = 0;
     $assetname  = $this->context;
@@ -270,7 +287,7 @@ class JoomFormController extends BaseFormController
     {
       if(strpos($this->context, $type) !== false && $data['id'] > 0)
       {
-        $parent_id  = isset($data['catid']) ? $data['catid'] : JoomHelper::getParent($type, $data['id']);
+        $parent_id  = JoomHelper::getParent($type, $id);
         $use_parent = true;
         $assetname  = $type;
       }
