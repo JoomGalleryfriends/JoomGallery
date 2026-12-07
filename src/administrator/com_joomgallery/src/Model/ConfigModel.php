@@ -21,7 +21,6 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Form\FormFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Plugin\PluginHelper;
-use Joomla\Filesystem\File;
 
 /**
  * Config model.
@@ -71,6 +70,29 @@ class ConfigModel extends JoomAdminModel
     if(empty($this->form))
     {
       return false;
+    }
+
+    $uikitFields = [
+      'jg_uikit_gallery_gap',
+      'jg_uikit_gallery_masonry',
+      'jg_uikit_gallery_lightbox',
+      'jg_uikit_gallery_overlay',
+      'jg_uikit_gallery_overlay_text',
+      'jg_uikit_gallery_image_ratio',
+      'jg_uikit_gallery_title_position',
+      'jg_uikit_gallery_button_text',
+    ];
+
+    if(!$this->getTable()->hasField('jg_uikit_gallery_gap'))
+    {
+      $this->form->removeField('uikit_gallery_options');
+
+      foreach($uikitFields as $field)
+      {
+        $this->form->removeField($field);
+      }
+
+      $this->app->enqueueMessage(Text::_('COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_SCHEMA_MISSING'), 'warning');
     }
 
     // On edit, we get ID from state, but on save, we use data from input
@@ -169,6 +191,33 @@ class ConfigModel extends JoomAdminModel
     foreach($dyn_fields as $key => $field)
     {
       $form->setDynamicOptions($field);
+    }
+
+    // Derive showon conditions from provider capabilities so changing the
+    // selection updates the ordering field and its explanation immediately.
+    $orderingProviders = [];
+    $component         = clone $this->component;
+
+    foreach($component->getSearchProviders() as $provider)
+    {
+      $component->createSearch($provider['value'], $this->getDatabase(), $this->getState());
+
+      if($component->getSearch()->handlesOrdering())
+      {
+        $orderingProviders[] = $provider['value'];
+      }
+    }
+
+    if($orderingProviders)
+    {
+      $providers = implode(',', $orderingProviders);
+      $form->setFieldAttribute('jg_gallery_view_ordering', 'showon', 'jg_gallery_view_searchprovider!:' . $providers);
+      $form->setFieldAttribute('gallery_view_ordering_note', 'showon', 'jg_gallery_view_searchprovider:' . $providers);
+      $form->setFieldAttribute('backend_view_ordering_note', 'showon', 'jg_backend_searchprovider:' . $providers);
+    }
+    else
+    {
+      $form->removeField('gallery_view_ordering_note');
     }
 
     // Import the appropriate plugin group.
@@ -345,6 +394,25 @@ class ConfigModel extends JoomAdminModel
     // id of the data to be saved
     $id = \intval($data['id']);
 
+    $uikitFields = [
+      'jg_uikit_gallery_gap',
+      'jg_uikit_gallery_masonry',
+      'jg_uikit_gallery_lightbox',
+      'jg_uikit_gallery_overlay',
+      'jg_uikit_gallery_overlay_text',
+      'jg_uikit_gallery_image_ratio',
+      'jg_uikit_gallery_title_position',
+      'jg_uikit_gallery_button_text',
+    ];
+
+    if(!empty(array_intersect($uikitFields, array_keys($data))) && !$this->getTable()->hasField('jg_uikit_gallery_gap'))
+    {
+      $this->setError(Text::_('COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_SCHEMA_MISSING'));
+      $this->component->addLog(Text::_('COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_SCHEMA_MISSING'), 'error', 'jerror');
+
+      return false;
+    }
+
     $mod_items = $this->component->getMVCFactory()->createModel('imagetypes', 'administrator');
     $model     = $this->component->getMVCFactory()->createModel('imagetype', 'administrator');
 
@@ -435,6 +503,11 @@ class ConfigModel extends JoomAdminModel
     {
       $data['title']    = 'Global Configuration';
       $data['group_id'] = '1';
+    }
+    else
+    {
+      // Global-only settings must inherit from the global configuration set.
+      $data['jg_aiint_keys_storage'] = '-1';
     }
 
     return parent::save($data);

@@ -109,8 +109,21 @@ class HtmlView extends JoomGalleryView
           ->text('COM_JOOMGALLERY_MULTIPLE_NEW')
           ->icon('fas fa-upload')
           ->task('image.multipleadd');
+
+        $add_childBar->standardButton('ftpimport')
+          ->text('COM_JOOMGALLERY_FTP_IMPORT')
+          ->icon('fas fa-folder-open')
+          ->task('image.ftpimport');
       }
     }
+
+    // Show tagging button
+    $toolbar->popupButton('tagging', Text::_('COM_JOOMGALLERY_IMAGES_TAGGING'))
+            ->iframeWidth(1200)
+            ->iframeHeight(800)
+            ->icon('icon-tags')
+            ->url('index.php?option=com_joomgallery&view=tags&layout=aiinterface&tmpl=component')
+            ->listCheck(true);
 
     if($this->getAcl()->checkACL('core.edit.state'))
     {
