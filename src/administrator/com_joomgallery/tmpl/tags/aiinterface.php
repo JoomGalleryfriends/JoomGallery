@@ -73,6 +73,18 @@ $host_url = $config->get('jg_aiint_host', 'http://localhost/api/v1');
 $base_url = parse_url($host_url, PHP_URL_SCHEME) . '://' . parse_url($host_url, PHP_URL_HOST);
 $lang     = str_contains('de', Factory::getLanguage()->getTag()) ? 'de' : 'en';
 
+// Tagging URLs
+$jgai_urls = [
+  'en' => [
+    'tokens' => 'pricing',
+    'models' => 'ai-models',
+  ],
+  'de' => [
+    'tokens' => 'preise',
+    'models' => 'ki-modelle',
+  ],
+];
+
 // Initialize AIinterface
 $opts = [
   'prefix' => 'jgai',
@@ -117,13 +129,13 @@ if(isset($this->input_cid) && !empty($this->input_cid))
     <div class="interface-btns">
       <h2 class="mb-4"><?php echo Text::_('COM_JOOMGALLERY_JS_AIINT_TITLE'); ?>: <?php echo Text::_('COM_JOOMGALLERY_JS_AIINT_KEYWORDING'); ?> (<?php echo Text::_('COM_JOOMGALLERY_JS_AIINT_TAGGING'); ?>)</h2>
       <button id="jgai-show-account-btn" class="btn btn-outline-primary"><?php echo Text::_('COM_JOOMGALLERY_MY_ACCOUNT'); ?></button>
-      <a class="btn btn-outline-primary" target="_blank" href="<?php echo $base_url . '/' . $lang . '/buy-tokens/'; ?>"><?php echo Text::_('COM_JOOMGALLERY_AIINT_BUY_TOKENS'); ?></a>
+      <a class="btn btn-outline-primary" target="_blank" href="<?php echo $base_url . '/' . $lang . '/' . $jgai_urls[$lang]['tokens']; ?>"><?php echo Text::_('COM_JOOMGALLERY_AIINT_BUY_TOKENS'); ?></a>
     </div>
 
     <div class="token-balance card">
       <div class="card-body">
         <h4 class="card-title"><?php echo Text::_('COM_JOOMGALLERY_JS_AIINT_BALANCE'); ?></h4>
-        <p class="card-text"><span class="token-value" id="jgai-balance-value">117'000</span><br><span class="token-text"><?php echo Text::_('COM_JOOMGALLERY_JS_AIINT_TOKENS'); ?></span></p>
+        <p class="card-text"><span class="token-value" id="jgai-balance-value">0</span><br><span class="token-text"><?php echo Text::_('COM_JOOMGALLERY_JS_AIINT_TOKENS'); ?></span></p>
       </div>
     </div>
   </div>
@@ -173,7 +185,7 @@ if(isset($this->input_cid) && !empty($this->input_cid))
       </div>
       <div class="privacy jgai-privacy">
         <p>* <?php echo Text::_('COM_JOOMGALLERY_AIINT_PRIVACY_DESC'); ?></p>
-        <a href="<?php echo $base_url . '/' . $lang . '/model-info/'; ?>" target="_blank"><?php echo Text::_('COM_JOOMGALLERY_AIINT_PRIVACY_LINK'); ?></a>
+        <a href="<?php echo $base_url . '/' . $lang . '/' . $jgai_urls[$lang]['models']; ?>" target="_blank"><?php echo Text::_('COM_JOOMGALLERY_AIINT_PRIVACY_LINK'); ?></a>
       </div>
     </div>
     <div class="prompt-settings col-lg-8 row">
