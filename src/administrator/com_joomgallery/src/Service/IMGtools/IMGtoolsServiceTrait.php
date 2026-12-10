@@ -15,8 +15,8 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools\GDtools;
-use Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools\IMtools;
 use Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools\IMKtools;
+use Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools\IMtools;
 
 /**
  * Trait to implement IMGtoolsServiceInterface
