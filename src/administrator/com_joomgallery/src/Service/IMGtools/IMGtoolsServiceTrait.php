@@ -16,6 +16,7 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools;
 
 use Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools\GDtools;
 use Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools\IMtools;
+use Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools\IMKtools;
 
 /**
  * Trait to implement IMGtoolsServiceInterface
@@ -58,6 +59,10 @@ trait IMGtoolsServiceTrait
         {
             case 'im':
                 $this->IMGtools = new IMtools($keep_metadata, $keep_anim);
+                break;
+
+            case 'imk':
+                $this->IMGtools = new IMKtools($keep_metadata, $keep_anim);
                 break;
 
             default:
