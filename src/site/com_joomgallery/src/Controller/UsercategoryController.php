@@ -118,12 +118,19 @@ class UsercategoryController extends JoomFormController // FormController
    */
   public function save($key = null, $urlVar = null): bool
   {
+    // Check for request forgeries.
+    $this->checkToken();
 
     // Get the user data.
     $data = $this->input->post->get('jform', [], 'array');
 
     // save, save2copy save2new, saveAndClose
     $task = $this->getTask();
+
+    if(empty($key))
+    {
+      $key = 'id';
+    }
 
     // To avoid data collisions the urlVar may be different from the primary key.
     if(empty($urlVar))
@@ -144,10 +151,28 @@ class UsercategoryController extends JoomFormController // FormController
     // General return for save on existing item with no side task
     $returnPage = base64_encode($this->getReturnPage('usercategories'));
     $baseLink   = 'index.php?option=com_joomgallery&view=usercategory&layout=editCat&id='
-      . (int) $data['id'] . '&return=' . $returnPage;
+      . $recordId . '&return=' . $returnPage;
 
-    // Access check
-    if(!$this->acl->checkACL('edit', 'category', $recordId))
+    // The submitted primary key must match the record used for authorization.
+    $submittedId = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+    if($submittedId === false || $submittedId !== $recordId)
+    {
+      $this->setMessage(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
+      $this->setRedirect(Route::_($baseLink, false));
+
+      return false;
+    }
+
+    $data['id'] = $recordId;
+
+    // Updates require edit; new categories and copies require create.
+    $sourceId = $task === 'save2copy' ? $recordId : 0;
+    $isCreate = $recordId === 0 || $task === 'save2copy';
+
+    // Source records and move/copy destinations are checked again by the model.
+    if(($task === 'save2copy' && $sourceId <= 0)
+      || !($isCreate ? $this->allowAdd($data) : $this->allowEdit($data, 'id')))
     {
       $this->setMessage(Text::_('JLIB_APPLICATION_ERROR_EDIT_NOT_PERMITTED'), 'error');
       $this->setRedirect(Route::_($baseLink, false));
@@ -158,8 +183,7 @@ class UsercategoryController extends JoomFormController // FormController
     // save2copy prepared but leaves actual item checked out
     if($task === 'save2copy')
     {
-      // Missing save of old values
-      // ToDo: check code in joomla.categories
+      $this->input->set('origin_id', $recordId);
       $data['id'] = 0;
     }
 
@@ -205,7 +229,12 @@ class UsercategoryController extends JoomFormController // FormController
       $this->setRedirect(Route::_($baseLink, false));
 
       $this->redirect();
+
+      return false;
     }
+
+    // Preserve the authorized record, except for the explicit save-as-copy operation.
+    $validData['id'] = $task === 'save2copy' ? 0 : $recordId;
 
     // Attempt to save the data.
     if(!$model->save($validData))

@@ -173,6 +173,16 @@ class Access implements AccessInterface
       return true;
     }
 
+    // Image creation/copying is distinct from uploading. Preserve upload-in-own
+    // as an ownership-based alternative, but do not let general upload grant create.
+    if($action === 'core.create' && $asset === 'image' && $pk === 0 && $use_parent)
+    {
+      return $parent_pk > 0 && (
+        $this->checkACL('add', 'category', 0, $parent_pk, true)
+        || AccessOwn::checkOwn($this->user->id, $this->prefix . '.upload.inown', $this->option . '.category.' . $parent_pk, true, $parent_pk) === true
+      );
+    }
+
     // Prepare action
     if(!empty($this->aclMap))
     {
