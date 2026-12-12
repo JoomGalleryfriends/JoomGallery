@@ -1312,7 +1312,7 @@ class FileManager implements FileManagerInterface
         [
           $db->quoteName('id'),
           $db->quoteName('path'),
-          ]
+        ]
     )
       ->from($db->quoteName('#__joomgallery_img_ref'))
       ->where($db->quoteName('filesystem') . ' = :filesystem')
