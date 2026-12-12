@@ -25,6 +25,16 @@ ALTER TABLE `#__joomgallery_configs` ADD `jg_lightbox_show_tags` TINYINT(1) NOT 
 ALTER TABLE `#__joomgallery_configs` ADD `jg_category_view_show_tags_label` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_category_view_show_tags`;
 ALTER TABLE `#__joomgallery_configs` DROP COLUMN `jg_maxuploadfields`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_title_position` VARCHAR(5) NOT NULL DEFAULT 'below' AFTER `jg_detail_view_show_title`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_caption_align` VARCHAR(25) NOT NULL DEFAULT "center";
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_images_show_title` TINYINT(1) NOT NULL DEFAULT 1;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_title_link` VARCHAR(25) NOT NULL DEFAULT "defaultview";
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_description` TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_description_label` TINYINT(1) NOT NULL DEFAULT 1;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_imgdate` TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_imgauthor` TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_tags` TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_tags_label` TINYINT(1) NOT NULL DEFAULT 1;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_owner_filter` TINYINT(1) NOT NULL DEFAULT 1;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_framework` VARCHAR(25) NOT NULL DEFAULT "joomla" AFTER `jg_gallery_view_ordering`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_category_view_subcategories_image_count` TINYINT(1) NOT NULL DEFAULT 0 AFTER `jg_category_view_subcategories_random_subimages`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_category_view_browse_categories_link` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_category_view_browse_images_link`;
