@@ -1308,12 +1308,12 @@ class FileManager implements FileManagerInterface
 
     // Get shared image references from this filesystem only.
     $query = $db->getQuery(true)
-      ->select(
+    ->select(
         [
           $db->quoteName('id'),
           $db->quoteName('path'),
-        ]
-      )
+          ]
+    )
       ->from($db->quoteName('#__joomgallery_img_ref'))
       ->where($db->quoteName('filesystem') . ' = :filesystem')
       ->bind(':filesystem', $filesystem, \Joomla\Database\ParameterType::STRING);
@@ -1331,7 +1331,7 @@ class FileManager implements FileManagerInterface
         continue;
       }
 
-      $updatedPath = $newPath . substr($path, strlen($oldPath));
+      $updatedPath = $newPath . substr($path, \strlen($oldPath));
 
       $query = $db->getQuery(true)
         ->update($db->quoteName('#__joomgallery_img_ref'))
