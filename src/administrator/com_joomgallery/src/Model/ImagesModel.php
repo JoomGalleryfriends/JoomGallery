@@ -324,7 +324,7 @@ class ImagesModel extends JoomListModel
    *
    * @return  \Joomla\CMS\Form\Form|null
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   public function getFilterForm($data = [], $loadData = true)
   {

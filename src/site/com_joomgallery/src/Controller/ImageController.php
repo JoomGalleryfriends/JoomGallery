@@ -131,7 +131,7 @@ class ImageController extends JoomFormController
    *
    * @throws  \Exception
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   public function publish(): bool
   {

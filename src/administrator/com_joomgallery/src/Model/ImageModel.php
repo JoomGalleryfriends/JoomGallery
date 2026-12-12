@@ -37,6 +37,32 @@ use Joomla\Utilities\ArrayHelper;
  */
 class ImageModel extends JoomAdminModel
 {
+  public const READONLY_IMAGE_FIELDS = [
+    'hits', 'downloads', 'votes', 'votesum', 'rating', 'approved', 'useruploaded',
+    'created_time', 'modified_time', 'modified_by',
+  ];
+
+  /**
+   * Preserve server-owned values on frontend updates; use server defaults on creation.
+   */
+  protected function filterReadonlyFields(array $data, ?object $record): array
+  {
+    foreach(self::READONLY_IMAGE_FIELDS as $field)
+    {
+      if($record && isset($record->$field))
+      {
+        $data[$field] = $record->$field;
+      }
+      else
+      {
+        unset($data[$field]);
+      }
+    }
+
+    return $data;
+  }
+
+
   /**
    * Item type
    *
@@ -362,7 +388,6 @@ class ImageModel extends JoomAdminModel
     {
       throw new\Exception(Text::_('JERROR_CORE_CREATE_NOT_PERMITTED'));
     }
-
     $context = $this->option . '.' . $this->name;
 
     // Include the plugins for the save events.
@@ -374,6 +399,13 @@ class ImageModel extends JoomAdminModel
     {
       if( $table->load($pk, true) )
       {
+        $destination = JoomHelper::getRecord('category', (int) $table->catid);
+
+        if(!$this->canCopy($table, $destination))
+        {
+          throw new \Exception(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
+        }
+
         // Reset the id to create a new record.
         $table->id = 0;
 
@@ -464,21 +496,42 @@ class ImageModel extends JoomAdminModel
     $pk  = ( isset($data[$key]) ) ? $data[$key] : (int)$this->getState($this->getName() . '.id');
 
     // Are we going to copy the image record?
-    if( strpos($app->input->get('task'), 'save2copy') !== false )
-    {
-      $isCopy = true;
-    }
+    $taskParts = explode('.', (string) $app->input->get('task', '', 'cmd'));
+    $isCopy    = end($taskParts) === 'save2copy';
 
     // Are we going to create an image from an existing source image?
     $source_id            = $app->input->getInt('origin_id', 0);
+    $sourceId             = $isCopy ? $source_id : 0;
     $forcedLanguage       = $app->input->getString('forcedLanguage', '');
     $isLanguageVariant    = $source_id > 0 && $forcedLanguage !== '';
     $preparedAssociations = [];
     $sourceImageRefPath   = null;
 
-    if( $source_id > 0 )
+    // Check permissions before saving or processing uploaded files.
+    $destinationId = (int) ($data['catid'] ?? 0);
+    $destination   = $destinationId > 0 ? JoomHelper::getRecord('category', $destinationId) : false;
+    $allowed       = false;
+
+    if($isCopy && (int) $pk === 0 && $sourceId > 0)
     {
-      $isCopy = true;
+      $source  = $this->getTable();
+      $allowed = $source->load($sourceId) && $this->canCopy($source, $destination);
+    }
+    elseif(!$isCopy && (int) $pk === 0)
+    {
+      $allowed = $this->canCreate($destination);
+    }
+    elseif(!$isCopy && (int) $pk > 0 && $table->load($pk))
+    {
+      $allowed = $this->canEdit($table)
+        && ((int) $table->catid === $destinationId || $this->canCreate($destination));
+    }
+
+    if(!$allowed)
+    {
+      $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
+
+      return false;
     }
 
     // Are we going to save image in an ajax request?
@@ -699,7 +752,9 @@ class ImageModel extends JoomAdminModel
         $oldAccess    = (int) $table->access;
         $oldFeatured  = (int) $table->featured;
         $oldApproved  = (int) $table->approved;
-        $isNew        = false;
+
+        // The stored row was loaded and authorized before any save side effects.
+        $isNew = false;
 
         // Check if the category was changed
         if( $table->catid != $data['catid'] )
@@ -811,6 +866,13 @@ class ImageModel extends JoomAdminModel
         $old_table = clone $table;
       }
 
+      // Read-only frontend fields are never accepted from a submitted form.
+      // Apply this before copying trusted source-image values into a new variant.
+      if($app->isClient('site'))
+      {
+        $data = $this->filterReadonlyFields($data, $isNew ? null : $table);
+      }
+
       // Prepare data for a new language variant.
       if( $isLanguageVariant && $isNew )
       {
@@ -825,6 +887,8 @@ class ImageModel extends JoomAdminModel
             $uploader->rollback();
           }
 
+          $rollbackTransaction();
+
           return false;
         }
 
@@ -838,8 +902,8 @@ class ImageModel extends JoomAdminModel
         if($imageRefId === 0)
         {
           $imageRef = (object)[
-            'path'      => $sourceImageRefPath,
-            'filename'  => $sourceImage->filename,
+            'path'       => $sourceImageRefPath,
+            'filename'   => $sourceImage->filename,
             'filesystem' => $filesystem,
           ];
 
@@ -904,15 +968,15 @@ class ImageModel extends JoomAdminModel
         // Use the associated category when one exists.
         if( !empty($sourceImage->catid) )
         {
-        $categoryAssociations = Associations::getAssociations(
-            'com_joomgallery',
-            '#__joomgallery_categories',
-            'com_joomgallery.category',
-            $sourceImage->catid,
-            'id',
-            '',
-            ''
-        );
+          $categoryAssociations = Associations::getAssociations(
+              'com_joomgallery',
+              '#__joomgallery_categories',
+              'com_joomgallery.category',
+              $sourceImage->catid,
+              'id',
+              '',
+              ''
+          );
 
           if( isset($categoryAssociations[$forcedLanguage]) )
           {
@@ -1616,6 +1680,17 @@ class ImageModel extends JoomAdminModel
     $app   = Factory::getApplication();
     $key   = $table->getKeyName();
     $pk    = ( isset($data[$key]) ) ? $data[$key] : (int)$this->getState($this->getName() . '.id');
+
+    // Replacement modifies an existing image; upload/create permission is insufficient.
+    if((int) $pk <= 0 || !$table->load($pk) || !$this->canEdit($table))
+    {
+      $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
+
+      return false;
+    }
+
+    $data[$key]    = (int) $pk;
+    $data['catid'] = (int) $table->catid;
 
     // Rertrieve request image file data
     if( \array_key_exists('image', $app->input->files->get('jform')) && !empty($app->input->files->get('jform')['image']) &&

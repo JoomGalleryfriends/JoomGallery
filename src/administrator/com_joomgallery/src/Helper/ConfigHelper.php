@@ -306,7 +306,7 @@ class ConfigHelper
    *
    * @return  array{interface_key: string, provider_keys: array}
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   public static function getAIInterfaceKeys(ConfigInterface $config, ?int $userId = null): array
   {
@@ -349,7 +349,7 @@ class ConfigHelper
    *
    * @return  array
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   private static function normalizeProviderKeys(mixed $providerKeys): array
   {

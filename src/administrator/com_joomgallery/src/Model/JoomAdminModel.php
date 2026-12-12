@@ -1242,6 +1242,57 @@ abstract class JoomAdminModel extends AdminModel
   }
 
   /**
+   * Authorize an update using the stored record, including its owner and category.
+   */
+  public function canEdit($record): bool
+  {
+    $id = (int) ($record->id ?? 0);
+
+    if($id <= 0 || !\in_array($this->type, ['image', 'category'], true)
+      || ($this->type === 'category' && $id === 1))
+    {
+      return false;
+    }
+
+    return $this->type === 'image'
+      ? $this->getAcl()->checkACL('edit', 'image', $id, (int) $record->catid, true)
+      : $this->getAcl()->checkACL('edit', 'category', $id);
+  }
+
+  /**
+   * Authorize creation in a loaded destination category.
+   */
+  public function canCreate($parent): bool
+  {
+    $parentId = (int) ($parent->id ?? 0);
+
+    if($parentId <= 0 || !\in_array($this->type, ['image', 'category'], true))
+    {
+      return false;
+    }
+
+    return $this->type === 'image'
+      ? $this->getAcl()->checkACL('core.create', 'image', 0, $parentId, true)
+      : $this->getAcl()->checkACL('add', 'category', 0, $parentId, true);
+  }
+
+  /**
+   * Copying requires create permission in the source and destination scopes, not edit.
+   */
+  public function canCopy($record, $destination): bool
+  {
+    if(empty($record->id) || ($this->type === 'category' && (int) $record->id === 1))
+    {
+      return false;
+    }
+
+    $parentId = $this->type === 'image' ? (int) $record->catid : (int) $record->parent_id;
+    $parent   = $parentId > 0 ? JoomHelper::getRecord('category', $parentId) : false;
+
+    return $this->canCreate($parent) && $this->canCreate($destination);
+  }
+
+  /**
    * Method to test whether a record can be deleted.
    *
    * @param   object  $record  A record object.
