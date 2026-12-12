@@ -36,7 +36,7 @@ $show_rating         = $this->params['configs']->get('jg_detail_view_show_rating
 $show_hits           = $this->params['configs']->get('jg_detail_view_show_hits', 1, 'INT');
 $show_downloads      = $this->params['configs']->get('jg_detail_view_show_downloads', 1, 'INT');
 $show_tags           = $this->params['configs']->get('jg_detail_view_show_tags', 1, 'INT');
-$show_comments       = $this->params['configs']->get('jg_detail_view_show_comments', 1, 'INT');
+$show_comments        = $this->params['configs']->get('jg_detail_view_show_comments', 1, 'INT');
 $show_copyright      = $this->params['configs']->get('jg_detail_view_show_copyright', 1, 'INT');
 $show_metadata       = $this->params['configs']->get('jg_detail_view_show_metadata', 1, 'INT');
 $show_image_size     = $this->params['configs']->get('jg_detail_view_show_image_size', 1, 'INT');
@@ -93,22 +93,49 @@ $canDelete  = $this->getAcl()->checkACL('delete', 'com_joomgallery.image', $this
 $canCheckin = $this->getAcl()->checkACL('editstate', 'com_joomgallery.image', $this->item->id, $this->item->catid, true);
 
 // URLs & Links
-$imageUrl     = JoomHelper::getImg($this->item, $image_type);
-$returnToken  = rawurlencode(base64_encode($this->backUrl));
-$currentRoute = JoomHelper::getViewRoute('image', $this->item->id, $this->item->catid, null, null, $this->item->language, $this->getLayout() === 'default' ? null : $this->getLayout());
-$editReturn   = rawurlencode(base64_encode($currentRoute));
-$imageAuthor  = trim((string) ($this->item->author ?? ''));
-$createdBy    = trim((string) ($this->item->created_by_name ?? ''));
-$owner        = $createdBy ?: ($imageAuthor ?: Text::_('JAUTHOR'));
-$initial      = \function_exists('mb_substr') ? mb_strtoupper(mb_substr($createdBy, 0, 1)) : strtoupper(substr($createdBy, 0, 1));
-$rating       = $show_rating ? (float) JoomHelper::getRating($this->item->id) : 0.0;
-$stateTask    = (int) $this->item->published === 1 ? 'unpublish' : 'publish';
-$fields       = FieldsHelper::getFields('com_joomgallery.image', $this->item);
-$navUrl       = static function ($image) use ($returnToken) {
-return $image ? Route::_(JoomHelper::getViewRoute('image', (int) $image->id, (int) $image->catid) . '&return=' . $returnToken) : '';
+$imageUrl      = JoomHelper::getImg($this->item, $image_type);
+$returnToken   = rawurlencode(base64_encode($this->backUrl));
+$imageLayout   = $this->getLayout() === 'default' ? null : $this->getLayout();
+$imageLanguage = $this->item->language;
+
+$currentRoute = JoomHelper::getViewRoute(
+    'image',
+    $this->item->id,
+    $this->item->catid,
+    null,
+    null,
+    $imageLanguage,
+    $imageLayout
+);
+
+$editReturn = rawurlencode(base64_encode($currentRoute));
+
+$imageAuthor = trim((string) ($this->item->author ?? ''));
+$createdBy   = trim((string) ($this->item->created_by_name ?? ''));
+$owner       = $createdBy ?: ($imageAuthor ?: Text::_('JAUTHOR'));
+$initial     = \function_exists('mb_substr') ? mb_strtoupper(mb_substr($createdBy, 0, 1)) : strtoupper(substr($createdBy, 0, 1));
+$rating      = $show_rating ? (float) JoomHelper::getRating($this->item->id) : 0.0;
+$stateTask   = (int) $this->item->published === 1 ? 'unpublish' : 'publish';
+$fields      = FieldsHelper::getFields('com_joomgallery.image', $this->item);
+
+$navUrl = static function ($image) use ($returnToken, $imageLanguage, $imageLayout) {
+    return $image
+        ? Route::_(
+            JoomHelper::getViewRoute(
+                'image',
+                (int) $image->id,
+                (int) $image->catid,
+                null,
+                null,
+                $imageLanguage,
+                $imageLayout
+            ) . '&return=' . $returnToken
+        )
+        : '';
 };
-$previousUrl  = $navUrl($this->navigation['previous'] ?? null);
-$nextUrl      = $navUrl($this->navigation['next'] ?? null);
+
+$previousUrl = $navUrl($this->navigation['previous'] ?? null);
+$nextUrl     = $navUrl($this->navigation['next'] ?? null);
 
 // Use the actual return URL so this also works with menu aliases and SEF URLs.
 $backUri   = Uri::getInstance(html_entity_decode($this->backUrl, ENT_QUOTES, 'UTF-8'));
@@ -482,7 +509,7 @@ ob_start(); ?>
       <?php endif; ?>
       <?php if($show_category) : ?>
         <dt class="<?php echo $info_term_class; ?>"><?php echo Text::_('JCATEGORY'); ?></dt>
-        <dd class="<?php echo $info_value_class; ?>"><a href="<?php echo Route::_('index.php?option=com_joomgallery&view=category&id=' . (int) $this->item->catid); ?>"><?php echo $this->escape($this->item->cattitle); ?></a></dd>
+        <dd class="<?php echo $info_value_class; ?>"><a href="<?php echo Route::_('index.php?option=com_joomgallery&view=category&id=' . (int) $this->item->display_catid); ?>"><?php echo $this->escape($this->item->cattitle); ?></a></dd>
       <?php endif; ?>
       <?php if($show_image_size && !empty($this->imageInfo->width) && !empty($this->imageInfo->height)) : ?>
         <dt class="<?php echo $info_term_class; ?>"><?php echo Text::_('COM_JOOMGALLERY_IMAGE_SIZE'); ?></dt>
