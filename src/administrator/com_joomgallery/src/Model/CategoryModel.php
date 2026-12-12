@@ -400,10 +400,35 @@ class CategoryModel extends JoomAdminModel
     $key = $table->getKeyName();
     $pk  = (isset($data[$key])) ? $data[$key] : (int) $this->getState($this->getName() . '.id');
 
-    // Are we going to copy the image record?
-    if($app->input->get('task') == 'save2copy')
+    // A copy is always a new record, authorized with create permission.
+    $taskParts = explode('.', (string) $app->input->get('task', '', 'cmd'));
+    $isCopy    = end($taskParts) === 'save2copy';
+    $sourceId  = $isCopy ? $app->input->getInt('origin_id', 0) : 0;
+
+    $destinationId = (int) ($data['parent_id'] ?? 0);
+    $destination   = $destinationId > 0 ? JoomHelper::getRecord('category', $destinationId) : false;
+    $allowed       = false;
+
+    if($isCopy && (int) $pk === 0 && $sourceId > 0)
     {
-      $isCopy = true;
+      $source  = $this->getTable();
+      $allowed = $source->load($sourceId) && $this->canCopy($source, $destination);
+    }
+    elseif(!$isCopy && (int) $pk === 0)
+    {
+      $allowed = $this->canCreate($destination);
+    }
+    elseif(!$isCopy && (int) $pk > 0 && $table->load($pk))
+    {
+      $allowed = $this->canEdit($table)
+        && ((int) $table->parent_id === $destinationId || $this->canCreate($destination));
+    }
+
+    if(!$allowed)
+    {
+      $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
+
+      return false;
     }
 
     // Create tags
@@ -439,7 +464,7 @@ class CategoryModel extends JoomAdminModel
       // Load the row if saving an existing record.
       if($pk > 0)
       {
-        $table->load($pk);
+        // The stored row was loaded and authorized before any save side effects.
         $isNew = false;
 
         // Check if the parent category was changed
@@ -837,12 +862,6 @@ class CategoryModel extends JoomAdminModel
   {
     $task = $this->app->input->get('task');
 
-    // Access checks.
-    if(!$this->user->authorise('core.create', _JOOM_OPTION))
-    {
-      throw new \Exception(Text::_('JERROR_CORE_CREATE_NOT_PERMITTED'));
-    }
-
     // Set task to be save2copy
     $this->app->input->set('task', 'save2copy');
 
@@ -877,8 +896,13 @@ class CategoryModel extends JoomAdminModel
         // Set the id of the origin category
         $this->app->input->set('origin_id', $pk);
 
-        // Save the copy
-        $this->save($data);
+        // Save the copy only if all source and destination checks pass.
+        if(!$this->save($data))
+        {
+          $this->app->input->set('task', $task);
+
+          throw new \Exception($this->getError());
+        }
       }
       else
       {

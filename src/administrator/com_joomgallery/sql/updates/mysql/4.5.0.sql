@@ -10,9 +10,6 @@ ALTER TABLE `#__joomgallery_configs` ADD `jg_aiint_tags_preload` INT NOT NULL DE
 ALTER TABLE `#__joomgallery_configs` ADD `jg_aiint_tags_privacy_checked` TINYINT(1) NOT NULL DEFAULT 0 AFTER `jg_aiint_tags_preload`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_aiint_tags_casesens` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_aiint_tags_privacy_checked`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_aiint_tags_caseupper` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_aiint_tags_casesens`;
-ALTER TABLE `#__joomgallery_configs` ADD `jg_lightbox_show_tags` TINYINT(1) NOT NULL DEFAULT 0 AFTER `jg_lightbox_thumbnails`;
-ALTER TABLE `#__joomgallery_configs` ADD `jg_category_view_show_tags_label` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_category_view_show_tags`;
-ALTER TABLE `#__joomgallery_configs` DROP COLUMN `jg_maxuploadfields`;
 UPDATE `#__joomgallery_configs` SET `jg_pathftpupload` = "images/joomgallery/FTP/" WHERE `jg_pathftpupload` = "administrator/components/com_joomgallery/temp/ftp_upload/";
 ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_social_image_type` VARCHAR(25) NOT NULL DEFAULT 'detail' AFTER `jg_detail_view_type_image`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_metadata_keys` VARCHAR(1024) NOT NULL DEFAULT 'Model,Make,DateTimeOriginal,DateTime' AFTER `jg_detail_view_show_metadata`;
@@ -28,7 +25,6 @@ ALTER TABLE `#__joomgallery_configs` ADD `jg_lightbox_show_tags` TINYINT(1) NOT 
 ALTER TABLE `#__joomgallery_configs` ADD `jg_category_view_show_tags_label` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_category_view_show_tags`;
 ALTER TABLE `#__joomgallery_configs` DROP COLUMN `jg_maxuploadfields`;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_detail_view_title_position` VARCHAR(5) NOT NULL DEFAULT 'below' AFTER `jg_detail_view_show_title`;
-
 ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_caption_align` VARCHAR(25) NOT NULL DEFAULT "center";
 ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_images_show_title` TINYINT(1) NOT NULL DEFAULT 1;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_title_link` VARCHAR(25) NOT NULL DEFAULT "defaultview";
@@ -39,3 +35,14 @@ ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_imgauthor` TINYIN
 ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_tags` TINYINT(1) NOT NULL DEFAULT 0;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_tags_label` TINYINT(1) NOT NULL DEFAULT 1;
 ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_show_owner_filter` TINYINT(1) NOT NULL DEFAULT 1;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_gallery_view_framework` VARCHAR(25) NOT NULL DEFAULT "joomla" AFTER `jg_gallery_view_ordering`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_category_view_subcategories_image_count` TINYINT(1) NOT NULL DEFAULT 0 AFTER `jg_category_view_subcategories_random_subimages`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_category_view_browse_categories_link` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_category_view_browse_images_link`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_gap` VARCHAR(25) NOT NULL DEFAULT "small" AFTER `jg_gallery_view_ordering`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_masonry` TINYINT(1) NOT NULL DEFAULT 0 AFTER `jg_uikit_gallery_gap`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_lightbox` TINYINT(1) NOT NULL DEFAULT 1 AFTER `jg_uikit_gallery_masonry`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_overlay` VARCHAR(25) NOT NULL DEFAULT "default" AFTER `jg_uikit_gallery_lightbox`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_overlay_text` VARCHAR(25) NOT NULL DEFAULT "inherit" AFTER `jg_uikit_gallery_overlay`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_image_ratio` VARCHAR(25) NOT NULL DEFAULT "original" AFTER `jg_uikit_gallery_overlay_text`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_title_position` VARCHAR(25) NOT NULL DEFAULT "overlay" AFTER `jg_uikit_gallery_image_ratio`;
+ALTER TABLE `#__joomgallery_configs` ADD `jg_uikit_gallery_button_text` VARCHAR(100) NOT NULL DEFAULT "View" AFTER `jg_uikit_gallery_title_position`;
