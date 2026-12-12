@@ -29,8 +29,6 @@ interface MetadataInterface
    * @param   array|string  $importantMetadataKeys Metadata keys rendered outside the modal
    *
    * @return  array<int, \Joomla\Registry\Registry> Important and complete metadata registries
-   *
-   * @since   __DEPLOY_VERSION__
    */
   public function renderPrep($imgmetadata, $importantMetadataKeys = []): array;
 
