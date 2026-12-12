@@ -943,6 +943,17 @@ class CategoryModel extends JoomAdminModel
           // Reset path
           $table->setPathWithLocation(false);
 
+          // Update paths of shared image references
+          $oldPath = $manager->getCatPath($old_table);
+          $newPath = $manager->getCatPath($table);
+
+          if(!$manager->updateImageReferencePaths($oldPath, $newPath))
+          {
+            $rollbackTransaction();
+
+            return false;
+          }
+
           // Adjust path of subcategory records
           if(!$this->fixChildrenPath($table, $old_table))
           {

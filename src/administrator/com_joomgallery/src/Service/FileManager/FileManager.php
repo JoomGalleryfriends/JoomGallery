@@ -1281,6 +1281,73 @@ class FileManager implements FileManagerInterface
   }
 
   /**
+   * Update shared image reference paths after a category rename.
+   *
+   * @param   string   $oldPath   The previous category path
+   * @param   string   $newPath   The new category path
+   *
+   * @return  bool     True on success, false otherwise
+   *
+   * @since   4.0.0
+   */
+  public function updateImageReferencePaths($oldPath, $newPath): bool
+  {
+    // Normalize paths for comparison.
+    $oldPath = trim(str_replace('\\', '/', $oldPath), '/');
+    $newPath = trim(str_replace('\\', '/', $newPath), '/');
+
+    if($oldPath === '' || $newPath === '')
+    {
+      return false;
+    }
+
+    $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+    // Get the filesystem selected for the current category.
+    $filesystem = $this->component->getFilesystem()->getFilesystem();
+
+    // Get shared image references from this filesystem only.
+    $query = $db->getQuery(true)
+      ->select(
+        [
+          $db->quoteName('id'),
+          $db->quoteName('path'),
+        ]
+      )
+      ->from($db->quoteName('#__joomgallery_img_ref'))
+      ->where($db->quoteName('filesystem') . ' = :filesystem')
+      ->bind(':filesystem', $filesystem, \Joomla\Database\ParameterType::STRING);
+
+    $db->setQuery($query);
+    $references = $db->loadObjectList();
+
+    foreach($references as $reference)
+    {
+      $path = trim(str_replace('\\', '/', $reference->path), '/');
+
+      // Match only the renamed category and its subdirectories.
+      if($path !== $oldPath && strpos($path, $oldPath . '/') !== 0)
+      {
+        continue;
+      }
+
+      $updatedPath = $newPath . substr($path, strlen($oldPath));
+
+      $query = $db->getQuery(true)
+        ->update($db->quoteName('#__joomgallery_img_ref'))
+        ->set($db->quoteName('path') . ' = :newPath')
+        ->where($db->quoteName('id') . ' = :referenceId')
+        ->bind(':newPath', $updatedPath, \Joomla\Database\ParameterType::STRING)
+        ->bind(':referenceId', $reference->id, \Joomla\Database\ParameterType::INTEGER);
+
+      $db->setQuery($query);
+      $db->execute();
+    }
+
+    return true;
+  }
+
+  /**
    * Copy category with all images from one parent category to another
    *
    * @param   object|int|string   $cat          Object, ID or alias of the category to be copied

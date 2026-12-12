@@ -198,6 +198,18 @@ interface FileManagerInterface
   public function renameCategory($cat, $foldername, $logfile = 'jerror'): bool;
 
   /**
+   * Updates shared image reference paths after a category rename.
+   *
+   * @param   string   $oldPath   The previous category path
+   * @param   string   $newPath   The new category path
+   *
+   * @return  bool     True on success, false otherwise
+   *
+   * @since   4.0.0
+   */
+  public function updateImageReferencePaths($oldPath, $newPath): bool;
+
+  /**
    * Returns the path to an image
    *
    * @param   object|int|string         $img       Image object, image ID or image alias (new images: ID=0)
