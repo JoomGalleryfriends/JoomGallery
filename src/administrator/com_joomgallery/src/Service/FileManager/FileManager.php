@@ -1331,7 +1331,7 @@ class FileManager implements FileManagerInterface
         continue;
       }
 
-      $updatedPath = $newPath . substr($path, strlen($oldPath));
+      $updatedPath = $newPath . substr($path, \strlen($oldPath));
 
       $query = $db->getQuery(true)
         ->update($db->quoteName('#__joomgallery_img_ref'))
