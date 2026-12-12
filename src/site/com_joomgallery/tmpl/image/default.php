@@ -398,6 +398,7 @@ ob_start(); ?>
   <div class="<?php echo $content_class; ?>">
     <?php $renderModules('jg_image_bottom'); ?>
 
+    <?php if($show_favorite_btn || $show_download_btn || $show_voting_btn || $show_comment_btn || $show_share_btn || $canEdit || $canDelete || $canCheckin) : ?>
     <div class="<?php echo $action_class; ?>" aria-label="Image actions">
       <?php if($show_favorite_btn) : ?>
         <span class="<?php echo $is_yootheme ? 'uk-display-inline-block ' . $action_item_class : 'd-inline-block'; ?>" tabindex="0" data-jg-feature-popover data-bs-html="false" data-bs-content="<?php echo $this->escape(Text::_('COM_JOOMGALLERY_FEATURE_COMING_SOON')); ?>" data-bs-toggle="popover" data-bs-trigger="hover focus">
@@ -444,29 +445,31 @@ ob_start(); ?>
         </div>
       <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <?php if(!$header_above) echo $imageHeader; ?>
 
     <?php $renderModules('jg_image_before_info'); ?>
 
-    <div class="<?php echo $is_yootheme ? 'uk-flex uk-flex-wrap uk-text-meta uk-padding-small' : 'd-flex flex-wrap gap-4 py-3 border-bottom text-body-secondary'; ?>">
-      <?php if($show_votes) : ?>
-        <span><span class="icon-heart" aria-hidden="true"></span> <?php echo (int) $this->item->votes; ?> <?php echo Text::_('COM_JOOMGALLERY_VOTES'); ?></span>
-      <?php endif; ?>
-      <?php if($show_rating) : ?>
-        <span><span class="icon-star" aria-hidden="true"></span> <?php echo $this->escape(number_format($rating, 2)); ?> <?php echo Text::_('COM_JOOMGALLERY_IMAGE_RATING'); ?></span>
-      <?php endif; ?>
-      <?php if($show_comments) : ?>
-        <span><span class="icon-comment" aria-hidden="true"></span> 0 <?php echo Text::_('COM_JOOMGALLERY_COMMENTS'); ?></span>
-      <?php endif; ?>
-      <?php if($show_hits) : ?>
-        <span><span class="icon-eye" aria-hidden="true"></span> <?php echo (int) $this->item->hits; ?> <?php echo Text::_('JGLOBAL_HITS'); ?></span>
-      <?php endif; ?>
-      <?php if($show_downloads) : ?>
-        <span><span class="icon-download" aria-hidden="true"></span> <?php echo (int) $this->item->downloads; ?> <?php echo Text::_('COM_JOOMGALLERY_DOWNLOADS'); ?></span>
-      <?php endif; ?>
-    </div>
-
+    <?php if($show_votes || $show_rating || $show_comments || $show_hits || $show_downloads) : ?>
+      <div class="<?php echo $is_yootheme ? 'uk-flex uk-flex-wrap uk-text-meta uk-padding-small' : 'd-flex flex-wrap gap-4 py-3 border-bottom text-body-secondary'; ?>">
+        <?php if($show_votes) : ?>
+          <span><span class="icon-heart" aria-hidden="true"></span> <?php echo (int) $this->item->votes; ?> <?php echo Text::_('COM_JOOMGALLERY_VOTES'); ?></span>
+        <?php endif; ?>
+        <?php if($show_rating) : ?>
+          <span><span class="icon-star" aria-hidden="true"></span> <?php echo $this->escape(number_format($rating, 2)); ?> <?php echo Text::_('COM_JOOMGALLERY_IMAGE_RATING'); ?></span>
+        <?php endif; ?>
+        <?php if($show_comments) : ?>
+          <span><span class="icon-comment" aria-hidden="true"></span> 0 <?php echo Text::_('COM_JOOMGALLERY_COMMENTS'); ?></span>
+        <?php endif; ?>
+        <?php if($show_hits) : ?>
+          <span><span class="icon-eye" aria-hidden="true"></span> <?php echo (int) $this->item->hits; ?> <?php echo Text::_('JGLOBAL_HITS'); ?></span>
+        <?php endif; ?>
+        <?php if($show_downloads) : ?>
+          <span><span class="icon-download" aria-hidden="true"></span> <?php echo (int) $this->item->downloads; ?> <?php echo Text::_('COM_JOOMGALLERY_DOWNLOADS'); ?></span>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
     <?php if($show_tags && trim($tags) !== '') : ?>
       <div class="jg-detail__tags <?php echo $is_yootheme ? 'uk-flex uk-flex-wrap uk-padding-small' : 'd-flex flex-wrap gap-2 py-4'; ?>"><?php echo $tags; ?></div>
     <?php endif; ?>
@@ -475,7 +478,7 @@ ob_start(); ?>
     </div>
     <?php endif; ?>
 
-    <dl class="<?php echo $info_list_class; ?>">
+    <?php ob_start(); ?>
       <?php if($show_imgauthor && $imageAuthor !== '') : ?>
         <dt class="<?php echo $info_term_class; ?>"><?php echo Text::_('JAUTHOR'); ?></dt>
         <dd class="<?php echo $info_value_class; ?>"><?php echo $this->escape($imageAuthor); ?></dd>
@@ -501,7 +504,12 @@ ob_start(); ?>
       <?php if($show_metadata) : ?>
         <?php echo $metadataLayout->render($importantMetadata); ?>
       <?php endif; ?>
-    </dl>
+    <?php $details = ob_get_clean(); ?>
+    <?php if(trim(strip_tags($details)) !== '') : ?>
+      <dl class="<?php echo $info_list_class; ?>">
+        <?php echo $details; ?>
+      </dl>
+    <?php endif; ?>
     <br>
     <?php // Important metadata modal button ?>
     <?php if($show_metadata && \count($allMetadata->get('items', [])) > 0) : ?>
