@@ -968,15 +968,15 @@ class ImageModel extends JoomAdminModel
         // Use the associated category when one exists.
         if( !empty($sourceImage->catid) )
         {
-          $categoryAssociations = Associations::getAssociations(
-              'com_joomgallery',
-              '#__joomgallery_categories',
-              'com_joomgallery.category',
-              $sourceImage->catid,
-              'id',
-              '',
-              ''
-          );
+        $categoryAssociations = Associations::getAssociations(
+            'com_joomgallery',
+            '#__joomgallery_categories',
+            'com_joomgallery.category',
+            $sourceImage->catid,
+            'id',
+            '',
+            ''
+        );
 
           if( isset($categoryAssociations[$forcedLanguage]) )
           {
