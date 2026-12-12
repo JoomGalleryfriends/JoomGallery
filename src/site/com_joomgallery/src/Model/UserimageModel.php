@@ -138,6 +138,12 @@ class UserimageModel extends AdminImageModel
       }
     }
 
+    // These fields are displayed for information and must not be submitted as edits.
+    foreach(array_merge(self::READONLY_IMAGE_FIELDS, ['catid_disabled', 'replacetype_disabled']) as $field)
+    {
+      $form->setFieldAttribute($field, 'filter', 'unset');
+    }
+
     // Only component managers/admins and the current owner may transfer ownership.
     $id = (int) $this->getState('image.id', $this->app->getInput()->getInt('id', 0));
 
@@ -232,7 +238,7 @@ class UserimageModel extends AdminImageModel
    * @return  string
    *
    * @throws \Exception
-   * @since   4.2.0
+   * @since  4.2.0
    */
   public function categoryTitle(int $id): string
   {
