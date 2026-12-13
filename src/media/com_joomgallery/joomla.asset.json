@@ -5,6 +5,14 @@
   "license": "GNU General Public License version 2 or later",
   "assets": [
     {
+      "name": "com_joomgallery.image-protection",
+      "type": "script",
+      "uri": "com_joomgallery/image-protection.js",
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_joomgallery.admin",
       "type": "style",
       "uri": "com_joomgallery/admin.css"
@@ -172,6 +180,14 @@
       }
     },
     {
+      "name": "com_joomgallery.ftp-import",
+      "type": "script",
+      "uri": "com_joomgallery/ftp-import.js",
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_joomgallery.uppy",
       "type": "style",
       "uri": "com_joomgallery/uppy.css"
@@ -180,6 +196,33 @@
       "name": "com_joomgallery.migrator",
       "type": "script",
       "uri": "com_joomgallery/migrator/dist/migrator.js"
+    },
+    {
+      "name": "com_joomgallery.admin.taggingtoolbar",
+      "type": "script",
+      "uri": "com_joomgallery/taggingtoolbar.js",
+      "attributes": {
+        "type": "module",
+        "defer": true
+      }
+    },
+    {
+      "name": "com_joomgallery.aiinterface",
+      "type": "script",
+      "uri": "com_joomgallery/aiinterface/dist/aiinterface.js",
+      "dependencies": [
+        "core",
+        "joomla.dialog"
+      ],
+      "attributes": {
+        "type": "module",
+        "defer": true
+      }
+    },
+    {
+      "name": "com_joomgallery.aiinterface",
+      "type": "style",
+      "uri": "com_joomgallery/aiinterface.css"
     }
   ]
 }

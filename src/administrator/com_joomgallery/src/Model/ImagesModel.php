@@ -17,6 +17,8 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Model;
 use Joomgallery\Component\Joomgallery\Administrator\Model\JoomListModel;
 use Joomgallery\Component\Joomgallery\Administrator\Service\Search\SearchInterface;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Multilanguage;
+use Joomla\CMS\Language\Text;
 use Joomla\Database\ParameterType;
 use Joomla\Utilities\ArrayHelper;
 
@@ -131,6 +133,17 @@ class ImagesModel extends JoomListModel
     $published = $this->getUserStateFromRequest($this->context . '.filter.published', 'filter_published', '*');
     $this->setState('filter.published', $published);
     $language = $this->getUserStateFromRequest($this->context . '.filter.language', 'filter_language', '');
+
+    if(!Multilanguage::isEnabled())
+    {
+      // Clear saved language selections before loading images with a hidden filter.
+      $language = '';
+      $app->setUserState($this->context . '.filter.language', '');
+      $filters = (array) $app->getUserState($this->context . '.filter', []);
+      unset($filters['language']);
+      $app->setUserState($this->context . '.filter', $filters);
+    }
+
     $this->setState('filter.language', $language);
     $showunapproved = $this->getUserStateFromRequest($this->context . '.filter.showunapproved', 'filter_showunapproved', '1');
     $this->setState('filter.showunapproved', $showunapproved);
@@ -191,10 +204,74 @@ class ImagesModel extends JoomListModel
     $id .= ':' . serialize($this->getState('filter.access'));
     $id .= ':' . serialize($this->getState('filter.created_by'));
     $id .= ':' . serialize($this->getState('filter.category'));
+    $id .= ':' . serialize($this->getState('filter.ids'));
     $id .= ':' . serialize($this->getState('filter.tag'));
-    $id .= ':' . serialize($this->getState('filter.and'));
+    $id .= ':' . $this->getState('filter.and');
 
     return parent::getStoreId($id);
+  }
+
+  /**
+   * Get the filter form adapted to the selected search provider.
+   *
+   * @param   array    $data      Data used to bind the form
+   * @param   boolean  $loadData  True to load the model state into the form
+   *
+   * @return  \Joomla\CMS\Form\Form|null
+   *
+   * @since   4.5.0
+   */
+  public function getFilterForm($data = [], $loadData = true)
+  {
+    $form = parent::getFilterForm($data, $loadData);
+
+    if($form === null)
+    {
+      return null;
+    }
+
+    $searchProvider = $this->getSearchProvider();
+    $displayFields  = $searchProvider->getDisplayFields();
+
+    if(!Multilanguage::isEnabled())
+    {
+      $form->removeField('language', 'filter');
+    }
+
+    if($searchProvider->handlesOrdering())
+    {
+      $form->removeField('fullordering', 'list');
+
+      $user = $this->app->getIdentity();
+
+      if($this->app->isClient('administrator') || $user->authorise('core.admin', 'com_joomgallery'))
+      {
+        $this->app->enqueueMessage(Text::sprintf('COM_JOOMGALLERY_SEARCH_PROVIDER_ORDERING_NOTICE', $searchProvider->getDisplayName()), 'info');
+      }
+    }
+
+    foreach(['filter', 'list'] as $group)
+    {
+      $visibleFields = $displayFields[$group] ?? null;
+
+      // A null allowlist means that the provider does not restrict this group.
+      if($visibleFields === null)
+      {
+        continue;
+      }
+
+      foreach($form->getGroup($group) as $field)
+      {
+        $fieldName = (string) $field->fieldname;
+
+        if(!\in_array($fieldName, $visibleFields, true))
+        {
+          $form->removeField($fieldName, $group);
+        }
+      }
+    }
+
+    return $form;
   }
 
   /**
@@ -220,18 +297,18 @@ class ImagesModel extends JoomListModel
     // Check if filtering by tags
     $tag = $this->getState('filter.tag');
 
-    // Sanitise tags array
-    if(isset($tag))
-    {
-      if(!\is_array($tag))
-      {
-        $tag = (string) preg_replace('/[^0-9,]/', '', $tag);
-        $tag = strpos($tag, ',') !== false ? explode(',', $tag) : [$tag];
-      }
+    // Check if filtering by ids
+    $ids = $this->getState('filter.ids');
 
-      $tag = ArrayHelper::toInteger((array) $tag);
-      $tag = array_filter($tag);
-    }
+    // Check if tags data is needed
+    $select       = (array) $this->getState('list.select', []);
+    $needsTagData = \in_array('tag_ids', $select, true) || \in_array('tag_titles', $select, true);
+
+    // Sanitise tags array
+    $tag = $this->sanitiseIDlist($tag);
+
+    // Sanitise ids array
+    $ids = $this->sanitiseIDlist($ids);
 
     // With less than two tags, we do not need the AND logic
     if(empty($tag) || \count($tag) < 2)
@@ -288,11 +365,25 @@ class ImagesModel extends JoomListModel
     $query->select([$db->quoteName('l.title', 'language_title'), $db->quoteName('l.image', 'language_image')]);
     $query->join('LEFT', $db->quoteName('#__languages', 'l'), $db->quoteName('l.lang_code') . ' = ' . $db->quoteName('a.language'));
 
-    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && !$logicAnd)
+    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && !$logicAnd || $needsTagData)
     {
-      // Join with the tags and reference table to get tag IDs
-      $query->join('INNER', $db->quoteName('#__joomgallery_tags_ref', 'tr') . ' ON ' . $db->quoteName('tr.imgid') . ' = ' . $db->quoteName('a.id'));
-      $query->join('INNER', $db->quoteName('#__joomgallery_tags', 't') . ' ON ' . $db->quoteName('t.id') . ' = ' . $db->quoteName('tr.tagid'));
+      // Tags aggregation subquery
+      $tagsSub = $db->getQuery(true)
+          ->select($db->quoteName('tr_all.imgid', 'imgid'))
+          ->select('GROUP_CONCAT(DISTINCT ' . $db->quoteName('t_all.id') . ' ORDER BY ' . $db->quoteName('t_all.title') . ' SEPARATOR ",") AS ' . $db->quoteName('tag_ids'))
+          ->select('GROUP_CONCAT(DISTINCT ' . $db->quoteName('t_all.title') . ' ORDER BY ' . $db->quoteName('t_all.title') . ' SEPARATOR ",") AS ' . $db->quoteName('tag_titles'))
+          ->from($db->quoteName('#__joomgallery_tags_ref', 'tr_all'))
+          ->join('INNER', $db->quoteName('#__joomgallery_tags', 't_all') . ' ON ' . $db->quoteName('t_all.id') . ' = ' . $db->quoteName('tr_all.tagid'))
+          ->group($db->quoteName('tr_all.imgid'));
+
+      // Join aggregated tags into main query
+      $query->join('LEFT', '(' . $tagsSub->__toString() . ') AS ' . $db->quoteName('tags') . ' ON ' . $db->quoteName('tags.imgid') . ' = ' . $db->quoteName('a.id'));
+    $query->select(
+        [
+          $db->quoteName('tags.tag_ids', 'tag_ids'),
+          $db->quoteName('tags.tag_titles', 'tag_titles'),
+        ]
+    );
     }
 
     // Filter by access level.
@@ -335,15 +426,369 @@ class ImagesModel extends JoomListModel
     // Filter by search
     $search = trim((string) $this->getState('filter.search'));
 
-    $hasActiveSearchProviderFilter =
-      !empty($this->getState('filter.category'))
-      || !empty($this->getState('filter.tag'))
-      || !empty($this->getState('filter.language'));
+    // Let the provider decide whether the current search/filter state is active.
+    $searchProvider->applyToQuery($query, $search, 'a');
 
-    if(!empty($search) || $hasActiveSearchProviderFilter)
+    // Filter by published state
+    $published = (string) $this->getState('filter.published');
+
+    if($published !== '*')
     {
-      $this->component->getSearch()->applyToQuery($query, $search, 'a');
+      if(is_numeric($published))
+      {
+        $state = (int) $published;
+
+        if($state == 1 || $state == 2)
+        { // published/unpublished
+          // translate state
+          $state = ($state == 1) ? 1 : 0;
+
+          // row name
+          $row = 'a.published';
+        }
+        elseif($state == 3 || $state == 4)
+        {// approved/not approved
+          // translate state
+          $state = ($state == 3) ? 1 : 0;
+
+          // row name
+          $row = 'a.approved';
+        }
+        elseif($state == 5)
+        {// rejected
+          Factory::getApplication()->enqueueMessage('Unknown state: Rejected', 'error');
+          $state = false;
+        }
+        elseif($state == 6 || $state == 7)
+        {// featured/not featured
+          // translate state
+          $state = ($state == 6) ? 1 : 0;
+
+          // row name
+          $row = 'a.featured';
+        }
+
+        if($state || $state === 0)
+        {
+          $query->where($db->quoteName($row) . ' = :state')
+          ->bind(':state', $state, ParameterType::INTEGER);
+        }
+      }
     }
+
+    // Filter by hidden images
+    $showhidden = (bool) $this->getState('filter.showhidden');
+
+    if(!$showhidden)
+    {
+    $query->where(
+        [
+          $db->quoteName('a.hidden') . ' = 0',
+          $db->quoteName('category.hidden') . ' = 0',
+          $db->quoteName('category.in_hidden') . ' = 0',
+        ]
+    );
+    }
+
+    // Filter by unapproved images
+    $showunapproved = (bool) $this->getState('filter.showunapproved');
+
+    if(!$showunapproved)
+    {
+      $query->where($db->quoteName('a.approved') . ' = 1');
+    }
+
+    // Filter by categories
+    $catId = $this->getState('filter.category');
+
+    // Convert to array
+    if(!$searchProvider->handlesFilter('category') && isset($catId) && !\is_array($catId))
+    {
+      $catId = (string) preg_replace('/[^0-9\,]/i', '', $catId);
+
+      if(strpos($catId, ',') !== false)
+      {
+        $catId = explode(',', $catId);
+      }
+    }
+
+    if(!$searchProvider->handlesFilter('category') && !empty($catId))
+    {
+      if(is_numeric($catId))
+      {
+        $catId = (int) $catId;
+        $query->where($db->quoteName('a.catid') . ' = :catId')
+          ->bind(':catId', $catId, ParameterType::INTEGER);
+      }
+      elseif(\is_array($catId))
+      {
+        $catId = array_values(array_filter(array_map('intval', (array) $catId)));
+        $query->whereIn($db->quoteName('a.catid'), $catId);
+      }
+    }
+
+    // Filter by tags (OR logic)
+    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && !$logicAnd)
+    {
+      $exists = $db->getQuery(true)
+          ->select('1')
+          ->from($db->quoteName('#__joomgallery_tags_ref', 'trx'))
+          ->where($db->quoteName('trx.imgid') . ' = ' . $db->quoteName('a.id'));
+
+      if(\count($tag) === 1)
+      {
+        $exists->where($db->quoteName('trx.tagid') . ' = ' . (int) $tag[0]);
+      }
+      else
+      {
+        $exists->where($db->quoteName('trx.tagid') . ' IN (' . implode(',', array_map('intval', $tag)) . ')');
+      }
+
+      $query->where('EXISTS (' . $exists->__toString() . ')');
+    }
+
+    // Filter by ids
+    if(!empty($ids))
+    {
+      if(\count($ids) === 1)
+      {
+        $query->where($db->quoteName('a.id') . ' = :imgId')
+          ->bind(':imgId', $ids[0], ParameterType::INTEGER);
+      }
+      else
+      {
+        $query->where($db->quoteName('a.id') . ' IN (' . implode(',', array_map('intval', $ids)) . ')');
+      }
+    }
+
+    // Filter by IDs
+    $ids = $this->getState('filter.ids');
+
+    if(!empty($ids))
+    {
+      if(!\is_array($ids))
+      {
+        $ids = (string) preg_replace('/[^0-9,]/', '', $ids);
+        $ids = strpos($ids, ',') !== false ? explode(',', $ids) : [$ids];
+      }
+
+      $ids = ArrayHelper::toInteger((array) $ids);
+      $ids = array_filter($ids);
+
+      if(!empty($ids))
+      {
+        $query->whereIn($db->quoteName('a.id'), $ids);
+      }
+    }
+
+    // Filter: Exclude images
+    $excludedId = Factory::getApplication()->input->get('exclude', '', 'string');
+    $excludedId = (string) preg_replace('/[^0-9\,]/i', '', $excludedId);
+
+    if(strpos($excludedId, ',') !== false)
+    {
+      $excludedId = explode(',', $excludedId);
+    }
+
+    if(is_numeric($excludedId))
+    {
+      $excludedId = (int) $excludedId;
+      $query->where($db->quoteName('a.id') . ' != :imgId')
+        ->bind(':imgId', $excludedId, ParameterType::INTEGER);
+    }
+    elseif(\is_array($excludedId))
+    {
+      $excludedId = ArrayHelper::toInteger($excludedId);
+      $query->whereNotIn($db->quoteName('a.id'), $excludedId);
+    }
+
+    // Filter on the language.
+    if(!$searchProvider->handlesFilter('language') && $language = $this->getState('filter.language'))
+    {
+      $query->where($db->quoteName('a.language') . ' = :language')
+        ->bind(':language', $language);
+    }
+
+    // Filter by date range
+    $dateField = trim((string) $this->getState('filter.datefield'));
+    $startDate = trim((string) $this->getState('filter.startdate'));
+    $endDate   = trim((string) $this->getState('filter.enddate'));
+
+    if($startDate !== '')
+    {
+      // Adjust date format
+      if(!preg_match('/\d{2}:\d{2}:\d{2}$/', $startDate))
+      {
+        $startDate = Factory::getDate($startDate)->setTime(0, 0, 0);
+      }
+      else
+      {
+        $startDate = Factory::getDate($startDate);
+      }
+
+      $startDate = $startDate->toSql();
+
+      $query->where($db->quoteName('a.' . $dateField) . ' >= :startDate')
+        ->bind(':startDate', $startDate);
+    }
+
+    if($endDate !== '')
+    {
+      // Adjust date format
+      if(!preg_match('/\d{2}:\d{2}:\d{2}$/', $endDate))
+      {
+        $endDate = Factory::getDate($endDate)->setTime(23, 59, 59);
+      }
+      else
+      {
+        $endDate = Factory::getDate($endDate);
+      }
+
+      $endDate = $endDate->toSql();
+
+      $query->where($db->quoteName('a.' . $dateField) . ' <= :endDate')
+        ->bind(':endDate', $endDate);
+    }
+
+    // Give provider-specific result ordering precedence over list ordering.
+    if(!$searchProvider->applyOrderingToQuery($query))
+    {
+      $orderCol  = $this->getState('list.ordering', 'a.id');
+      $orderDirn = $this->getState('list.direction', 'ASC');
+
+      if($orderCol && $orderDirn)
+      {
+        $query->order($db->escape($orderCol . ' ' . $orderDirn));
+      }
+      else
+      {
+        $query->order($db->escape($this->getState('list.fullordering', 'a.lft ASC')));
+      }
+    }
+
+    return $query;
+  }
+
+  /**
+   * Build an SQL query to load the list data for counting.
+   *
+   * @return  \Joomla\Database\QueryInterface
+   *
+   * @since   4.1.0
+   */
+  protected function getCountListQuery()
+  {
+    // Create a new query object.
+    $db    = $this->getDatabase();
+    $query = $db->getQuery(true);
+
+    // Initialize search service
+    $searchProvider = $this->getSearchProvider();
+
+    // Check if logic and is active
+    $logicAnd = (bool) ($this->getState('filter.and') > 0);
+
+    // Check if filtering by tags
+    $tag = $this->getState('filter.tag');
+
+    // Sanitise tags array
+    if(isset($tag))
+    {
+      if(!\is_array($tag))
+      {
+        $tag = (string) preg_replace('/[^0-9,]/', '', $tag);
+        $tag = strpos($tag, ',') !== false ? explode(',', $tag) : [$tag];
+      }
+
+      $tag = ArrayHelper::toInteger((array) $tag);
+      $tag = array_filter($tag);
+    }
+
+    // With less than two tags, we do not need the AND logic
+    if(empty($tag) || \count($tag) < 2)
+    {
+      $logicAnd = false;
+    }
+
+    // Return one row per image. JoomListModel::_getListCount() counts these
+    // rows, which keeps pagination correct even when a provider or tag join
+    // produces more than one joined row for the same image.
+    $query->select($db->quoteName('a.id'));
+
+    // Select table
+    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && $logicAnd)
+    {
+      // With tags applied (AND logic)
+      $subquery = $db->getQuery(true);
+      $subquery->select($db->quoteName('tr.imgid'))
+               ->from($db->quoteName('#__joomgallery_tags_ref', 'tr'))
+               ->where($db->quoteName('tr.tagid') . ' IN (' . implode(',', array_map('intval', $tag)) . ')')
+               ->group($db->quoteName('tr.imgid'))
+               ->having('COUNT(DISTINCT tr.tagid) = ' . (int) \count($tag));
+
+      // Join the image table to the subquery
+      $query->from('(' . trim($subquery->__toString()) . ') AS imgs');
+      $query->join('INNER', $db->quoteName('#__joomgallery', 'a') . ' ON ' . $db->quoteName('a.id') . ' = ' . $db->quoteName('imgs.imgid'));
+    }
+    else
+    {
+      $query->from($db->quoteName('#__joomgallery', 'a'));
+    }
+
+    // Join over the foreign key 'catid'.
+    $query->join('LEFT', $db->quoteName('#__joomgallery_categories', 'category'), $db->quoteName('category.id') . ' = ' . $db->quoteName('a.catid'));
+
+    // Join tags when the SQL search provider does not handle tag filtering.
+    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && !$logicAnd)
+    {
+      // Join with the tags and reference table to get tag IDs
+      $query->join('INNER', $db->quoteName('#__joomgallery_tags_ref', 'tr') . ' ON ' . $db->quoteName('tr.imgid') . ' = ' . $db->quoteName('a.id'));
+      $query->join('INNER', $db->quoteName('#__joomgallery_tags', 't') . ' ON ' . $db->quoteName('t.id') . ' = ' . $db->quoteName('tr.tagid'));
+    }
+
+    // Filter by access level.
+    $filter_access = $this->state->get('filter.access');
+
+    if(!empty($filter_access))
+    {
+      if(is_numeric($filter_access))
+      {
+        $filter_access = (int) $filter_access;
+        $query->where($db->quoteName('a.access') . ' = :access')
+              ->bind(':access', $filter_access, ParameterType::INTEGER);
+      }
+      elseif(\is_array($filter_access))
+      {
+        $filter_access = ArrayHelper::toInteger($filter_access);
+        $query->whereIn($db->quoteName('a.access'), $filter_access);
+      }
+    }
+
+    // Filter by owner
+    $userId = $this->getState('filter.created_by');
+
+    if(!empty($userId))
+    {
+      if(is_numeric($userId))
+      {
+        $userId = (int) $userId;
+        $type   = $this->getState('filter.created_by.include', true) ? ' = ' : ' <> ';
+        $query->where($db->quoteName('a.created_by') . $type . ':userId')
+          ->bind(':userId', $userId, ParameterType::INTEGER);
+      }
+      elseif(\is_array($userId))
+      {
+        $userId = ArrayHelper::toInteger($userId);
+        $query->whereIn($db->quoteName('a.created_by'), $userId);
+      }
+    }
+
+    // Filter by search
+    $search = trim((string) $this->getState('filter.search'));
+
+    // Keep provider filtering identical to getListQuery(). The provider decides
+    // whether the current search/filter state requires changes to the query.
+    $searchProvider->applyToQuery($query, $search, 'a');
 
     // Filter by published state
     $published = (string) $this->getState('filter.published');
@@ -522,359 +967,6 @@ class ImagesModel extends JoomListModel
         $startDate = Factory::getDate($startDate);
       }
 
-      $startDate = $startDate->toSql();
-
-      $query->where($db->quoteName('a.' . $dateField) . ' >= :startDate')
-        ->bind(':startDate', $startDate);
-    }
-
-    if($endDate !== '')
-    {
-      // Adjust date format
-      if(!preg_match('/\d{2}:\d{2}:\d{2}$/', $endDate))
-      {
-        $endDate = Factory::getDate($endDate)->setTime(23, 59, 59);
-      }
-      else
-      {
-        $endDate = Factory::getDate($endDate);
-      }
-
-      $endDate = $endDate->toSql();
-
-      $query->where($db->quoteName('a.' . $dateField) . ' <= :endDate')
-        ->bind(':endDate', $endDate);
-    }
-
-    // Add the list ordering clause.
-    if(!$searchProvider->handlesOrdering())
-    {
-      $orderCol  = $this->getState('list.ordering', 'a.id');
-      $orderDirn = $this->getState('list.direction', 'ASC');
-
-      if($orderCol && $orderDirn)
-      {
-        $query->order($db->escape($orderCol . ' ' . $orderDirn));
-      }
-      else
-      {
-        $query->order($db->escape($this->getState('list.fullordering', 'a.lft ASC')));
-      }
-    }
-
-    return $query;
-  }
-
-  /**
-   * Build an SQL query to load the list data for counting.
-   *
-   * @return  \Joomla\Database\QueryInterface
-   *
-   * @since   4.1.0
-   */
-  protected function getCountListQuery()
-  {
-    // Create a new query object.
-    $db    = $this->getDatabase();
-    $query = $db->getQuery(true);
-
-    // Initialize search service
-    $searchProvider = $this->getSearchProvider();
-
-    // Check if logic and is active
-    $logicAnd = (bool) ($this->getState('filter.and') > 0);
-
-    // Check if filtering by tags
-    $tag = $this->getState('filter.tag');
-
-    // Sanitise tags array
-    if(isset($tag))
-    {
-      if(!\is_array($tag))
-      {
-        $tag = (string) preg_replace('/[^0-9,]/', '', $tag);
-        $tag = strpos($tag, ',') !== false ? explode(',', $tag) : [$tag];
-      }
-
-      $tag = ArrayHelper::toInteger((array) $tag);
-      $tag = array_filter($tag);
-    }
-
-    // With less than two tags, we do not need the AND logic
-    if(empty($tag) || \count($tag) < 2)
-    {
-      $logicAnd = false;
-    }
-
-    // Select the required fields from the table.
-    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && \count($tag) > 1 && !$logicAnd)
-    {
-      // Add DISTINCT when filtering with multiple tags
-      $query->select('COUNT(DISTINCT a.id)');
-    }
-    else
-    {
-      $query->select('COUNT(*)');
-    }
-
-    // Select table
-    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && $logicAnd)
-    {
-      // With tags applied (AND logic)
-      $subquery = $db->getQuery(true);
-      $subquery->select($db->quoteName('tr.imgid'))
-               ->from($db->quoteName('#__joomgallery_tags_ref', 'tr'))
-               ->where($db->quoteName('tr.tagid') . ' IN (' . implode(',', array_map('intval', $tag)) . ')')
-               ->group($db->quoteName('tr.imgid'))
-               ->having('COUNT(DISTINCT tr.tagid) = ' . (int) \count($tag));
-
-      // Join the image table to the subquery
-      $query->from('(' . trim($subquery->__toString()) . ') AS imgs');
-      $query->join('INNER', $db->quoteName('#__joomgallery', 'a') . ' ON ' . $db->quoteName('a.id') . ' = ' . $db->quoteName('imgs.imgid'));
-    }
-    else
-    {
-      $query->from($db->quoteName('#__joomgallery', 'a'));
-    }
-
-    // Join over the foreign key 'catid'.
-    $query->join('LEFT', $db->quoteName('#__joomgallery_categories', 'category'), $db->quoteName('category.id') . ' = ' . $db->quoteName('a.catid'));
-
-    // Join tags when the SQL search provider does not handle tag filtering.
-    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && !$logicAnd)
-    {
-      // Join with the tags and reference table to get tag IDs
-      $query->join('INNER', $db->quoteName('#__joomgallery_tags_ref', 'tr') . ' ON ' . $db->quoteName('tr.imgid') . ' = ' . $db->quoteName('a.id'));
-      $query->join('INNER', $db->quoteName('#__joomgallery_tags', 't') . ' ON ' . $db->quoteName('t.id') . ' = ' . $db->quoteName('tr.tagid'));
-    }
-
-    // Filter by access level.
-    $filter_access = $this->state->get('filter.access');
-
-    if(!empty($filter_access))
-    {
-      if(is_numeric($filter_access))
-      {
-        $filter_access = (int) $filter_access;
-        $query->where($db->quoteName('a.access') . ' = :access')
-              ->bind(':access', $filter_access, ParameterType::INTEGER);
-      }
-      elseif(\is_array($filter_access))
-      {
-        $filter_access = ArrayHelper::toInteger($filter_access);
-        $query->whereIn($db->quoteName('a.access'), $filter_access);
-      }
-    }
-
-    // Filter by owner
-    $userId = $this->getState('filter.created_by');
-
-    if(!empty($userId))
-    {
-      if(is_numeric($userId))
-      {
-        $userId = (int) $userId;
-        $type   = $this->getState('filter.created_by.include', true) ? ' = ' : ' <> ';
-        $query->where($db->quoteName('a.created_by') . $type . ':userId')
-          ->bind(':userId', $userId, ParameterType::INTEGER);
-      }
-      elseif(\is_array($userId))
-      {
-        $userId = ArrayHelper::toInteger($userId);
-        $query->whereIn($db->quoteName('a.created_by'), $userId);
-      }
-    }
-
-    // Filter by search
-    $search = trim((string) $this->getState('filter.search'));
-
-    $hasActiveSearchProviderFilter =
-      !empty($this->getState('filter.category'))
-      || !empty($this->getState('filter.tag'))
-      || !empty($this->getState('filter.language'));
-
-    if(!empty($search) || $hasActiveSearchProviderFilter)
-    {
-      $this->component->getSearch()->applyToQuery($query, $search, 'a');
-    }
-
-    // Filter by published state
-    $published = (string) $this->getState('filter.published');
-
-    if($published !== '*')
-    {
-      if(is_numeric($published))
-      {
-        $state = (int) $published;
-
-        if($state == 1 || $state == 2)
-        { // published/unpublished
-          // translate state
-          $state = ($state == 1) ? 1 : 0;
-
-          // row name
-          $row = 'a.published';
-        }
-        elseif($state == 3 || $state == 4)
-        {// approved/not approved
-          // translate state
-          $state = ($state == 3) ? 1 : 0;
-
-          // row name
-          $row = 'a.approved';
-        }
-        elseif($state == 5)
-        {// rejected
-          Factory::getApplication()->enqueueMessage('Unknown state: Rejected', 'error');
-          $state = false;
-        }
-        elseif($state == 6 || $state == 7)
-        {// featured/not featured
-          // translate state
-          $state = ($state == 6) ? 1 : 0;
-
-          // row name
-          $row = 'a.featured';
-        }
-
-        if($state || $state === 0)
-        {
-          $query->where($db->quoteName($row) . ' = :state')
-          ->bind(':state', $state, ParameterType::INTEGER);
-        }
-      }
-    }
-
-    // Filter by hidden images
-    $showhidden = (bool) $this->getState('filter.showhidden');
-
-    if(!$showhidden)
-    {
-    $query->where(
-        [
-          $db->quoteName('a.hidden') . ' = 0',
-          $db->quoteName('category.hidden') . ' = 0',
-          $db->quoteName('category.in_hidden') . ' = 0',
-        ]
-    );
-    }
-
-    // Filter by unapproved images
-    $showunapproved = (bool) $this->getState('filter.showunapproved');
-
-    if(!$showunapproved)
-    {
-      $query->where($db->quoteName('a.approved') . ' = 1');
-    }
-
-    // Filter by categories
-    $catId = $this->getState('filter.category');
-
-    // Convert to array
-    if(!$searchProvider->handlesFilter('category') && isset($catId) && !\is_array($catId))
-    {
-      $catId = (string) preg_replace('/[^0-9\,]/i', '', $catId);
-
-      if(strpos($catId, ',') !== false)
-      {
-        $catId = explode(',', $catId);
-      }
-    }
-
-    if(!$searchProvider->handlesFilter('category') && !empty($catId))
-    {
-      if(is_numeric($catId))
-      {
-        $catId = (int) $catId;
-        $query->where($db->quoteName('a.catid') . ' = :catId')
-          ->bind(':catId', $catId, ParameterType::INTEGER);
-      }
-      elseif(\is_array($catId))
-      {
-        $catId = ArrayHelper::toInteger($catId);
-        $query->whereIn($db->quoteName('a.catid'), $catId);
-      }
-    }
-
-    // Filter by tags (OR logic)
-    if(!$searchProvider->handlesFilter('tags') && !empty($tag) && !$logicAnd)
-    {
-      if(\count($tag) === 1)
-      {
-        $query->where($db->quoteName('t.id') . ' = :tag')
-          ->bind(':tag', $tag[0], ParameterType::INTEGER);
-      }
-      else
-      {
-        $query->whereIn($db->quoteName('t.id'), $tag);
-      }
-    }
-
-    // Filter by IDs
-    $ids = $this->getState('filter.ids');
-
-    if(!empty($ids))
-    {
-      if(!\is_array($ids))
-      {
-        $ids = (string) preg_replace('/[^0-9,]/', '', $ids);
-        $ids = strpos($ids, ',') !== false ? explode(',', $ids) : [$ids];
-      }
-
-      $ids = ArrayHelper::toInteger((array) $ids);
-      $ids = array_filter($ids);
-
-      if(!empty($ids))
-      {
-        $query->whereIn($db->quoteName('a.id'), $ids);
-      }
-    }
-
-    // Filter: Exclude images
-    $excludedId = Factory::getApplication()->input->get('exclude', '', 'string');
-    $excludedId = (string) preg_replace('/[^0-9\,]/i', '', $excludedId);
-
-    if(strpos($excludedId, ',') !== false)
-    {
-      $excludedId = explode(',', $excludedId);
-    }
-
-    if(is_numeric($excludedId))
-    {
-      $excludedId = (int) $excludedId;
-      $query->where($db->quoteName('a.id') . ' != :imgId')
-        ->bind(':imgId', $excludedId, ParameterType::INTEGER);
-    }
-    elseif(\is_array($excludedId))
-    {
-      $excludedId = ArrayHelper::toInteger($excludedId);
-      $query->whereNotIn($db->quoteName('a.id'), $excludedId);
-    }
-
-    // Filter on the language.
-    if($language = $this->getState('filter.language'))
-    {
-      $query->where($db->quoteName('a.language') . ' = :language')
-        ->bind(':language', $language);
-    }
-
-    // Filter by date range
-    $dateField = trim((string) $this->getState('filter.datefield'));
-    $startDate = trim((string) $this->getState('filter.startdate'));
-    $endDate   = trim((string) $this->getState('filter.enddate'));
-
-    if($startDate !== '')
-    {
-      // Adjust date format
-      if(!preg_match('/\d{2}:\d{2}:\d{2}$/', $startDate))
-      {
-        $startDate = Factory::getDate($startDate)->setTime(0, 0, 0);
-      }
-      else
-      {
-        $startDate = Factory::getDate($startDate);
-      }
-
       $query->where($db->quoteName('a.' . $dateField) . ' >= :startDate')
         ->bind(':startDate', $db->toSql($startDate));
     }
@@ -894,6 +986,8 @@ class ImagesModel extends JoomListModel
       $query->where($db->quoteName('a.' . $dateField) . ' <= :endDate')
         ->bind(':endDate', $db->toSql($endDate));
     }
+
+    $query->group($db->quoteName('a.id'));
 
     return $query;
   }

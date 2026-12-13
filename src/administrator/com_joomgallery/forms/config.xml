@@ -99,15 +99,6 @@
              type="externalconfig"
              label="com_media.upload_maxsize" />
 
-      <!-- <field name="jg_pathftpupload"
-             type="text"
-             default="administrator/components/com_joomgallery/temp/ftp_upload/"
-             maxlength="100"
-             filter="string"
-             class="hidden"
-             label="COM_JOOMGALLERY_CONFIG_FTPUPLOAD_PATH"
-             description="COM_JOOMGALLERY_CONFIG_FTPUPLOAD_PATH_LONG" /> -->
-
       <field name="jg_use_real_paths"
              type="radio"
              default="0"
@@ -163,6 +154,14 @@
     </fieldset>
 
     <fieldset type="tab" name="general-upload" label="COM_JOOMGALLERY_UPLOADS">
+      <field name="jg_pathftpupload"
+             type="text"
+             default="images/joomgallery/FTP/"
+             maxlength="100"
+             filter="string"
+             label="COM_JOOMGALLERY_CONFIG_FTPUPLOAD_PATH"
+             description="COM_JOOMGALLERY_CONFIG_FTPUPLOAD_PATH_LONG" />
+
       <field name="jg_parallelprocesses"
              type="number"
              default="1"
@@ -538,8 +537,8 @@
              label="COM_JOOMGALLERY_CONFIG_COPYRIGHT_NOTE"
              description="COM_JOOMGALLERY_CONFIG_COPYRIGHT_NOTE_LONG"
              showon="jg_userupload:1" >
-<!--        <option value="0">JNO</option>-->
-<!--        <option value="1">JYES</option>-->
+            <!-- <option value="0">JNO</option>-->
+            <!-- <option value="1">JYES</option>-->
       </field>
 
       <field name="jg_uploaddefaultcat"
@@ -564,8 +563,8 @@
              label="COM_JOOMGALLERY_CONFIG_PROBLEMATIC_FILES_UPLOAD"
              description="COM_JOOMGALLERY_CONFIG_PROBLEMATIC_FILES_UPLOAD_LONG"
              showon="jg_userupload:1" >
-<!--        <option value="0">JNO</option>-->
-<!--        <option value="1">JYES</option>-->
+            <!--  <option value="0">JNO</option>-->
+            <!--  <option value="1">JYES</option>-->
       </field>
 
       <field name="jg_newpicnote"
@@ -576,8 +575,8 @@
              label="COM_JOOMGALLERY_CONFIG_UPLOAD_QUOTA"
              description="COM_JOOMGALLERY_CONFIG_UPLOAD_QUOTA_LONG"
              showon="jg_userupload:1" >
-<!--        <option value="0">JNO</option>-->
-<!--        <option value="1">JYES</option>-->
+            <!-- <option value="0">JNO</option>-->
+            <!-- <option value="1">JYES</option>-->
       </field>
 
       <field name="jg_redirect_after_upload"
@@ -614,8 +613,8 @@
              showon="jg_download:1"
              label="COM_JOOMGALLERY_CONFIG_HINT_NOT_ENOUGH_RIGHTS"
              description="COM_JOOMGALLERY_CONFIG_DOWNLOAD_HINT_LONG" >
-<!--        <option value="0">JNO</option>-->
-<!--        <option value="1">JYES</option>-->
+            <!-- <option value="0">JNO</option>-->
+            <!-- <option value="1">JYES</option>-->
       </field>
 
       <field name="jg_downloadfile"
@@ -638,8 +637,8 @@
              showon="jg_download:1"
              label="COM_JOOMGALLERY_CONFIG_DOWNLOADWITHWATERMARK"
              description="COM_JOOMGALLERY_CONFIG_DOWNLOADWITHWATERMARK_LONG" >
-<!--        <option value="0">JNO</option>-->
-<!--        <option value="1">JYES</option>-->
+            <!--  <option value="0">JNO</option>-->
+            <!--  <option value="1">JYES</option>-->
       </field>
     </fieldset>
 
@@ -737,6 +736,10 @@
              script="getSearchProviders"
              label="COM_JOOMGALLERY_CONFIG_SEARCHPROVIDER_SELECT_LABEL"
              description="COM_JOOMGALLERY_CONFIG_SEARCHPROVIDER_SELECT_LONG" />
+       <field name="backend_view_ordering_note"
+               type="note"
+               description="COM_JOOMGALLERY_CONFIG_SEARCH_PROVIDER_ORDERING_NOTE"
+               class="mt-1 alert alert-info" />
     </fieldset>
   </fieldset>
 
@@ -795,6 +798,103 @@
         </field>
     </fieldset>
 
+    <fieldset type="tab" name="frontend-uikitlayouts" label="COM_JOOMGALLERY_CONFIG_TAB_UIKIT_LAYOUTS">
+        <field name="note_uikit"
+            type="note"
+            description="COM_JOOMGALLERY_CONFIG_UIKIT_NOTE"
+        />
+        <field
+            name="uikit_layouts_desc"
+            type="note"
+            description="COM_JOOMGALLERY_CONFIG_UIKIT_LAYOUTS_DESC"
+        />
+        <field
+            label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OPTIONS"
+            type="spacer"
+            name="uikit_gallery_options"
+            hr="false"
+        />
+        <field name="jg_uikit_gallery_gap"
+               type="list"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_GAP"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_GAP_DESC"
+               default="small"
+               validate="options">
+            <option value="collapse">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_GAP_COLLAPSE</option>
+            <option value="small">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_GAP_SMALL</option>
+            <option value="medium">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_GAP_MEDIUM</option>
+            <option value="large">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_GAP_LARGE</option>
+        </field>
+        <field name="jg_uikit_gallery_masonry"
+               type="radio"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_MASONRY"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_MASONRY_DESC"
+               default="0"
+               layout="joomla.form.field.radio.switcher"
+               validate="options">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field name="jg_uikit_gallery_lightbox"
+               type="radio"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_LIGHTBOX"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_LIGHTBOX_DESC"
+               default="1"
+               layout="joomla.form.field.radio.switcher"
+               validate="options">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field name="jg_uikit_gallery_overlay"
+               type="list"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_DESC"
+               default="default"
+               validate="options">
+            <option value="default">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_DEFAULT</option>
+            <option value="primary">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_PRIMARY</option>
+            <option value="none">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_NONE</option>
+        </field>
+        <field name="jg_uikit_gallery_overlay_text"
+               type="list"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_TEXT"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_TEXT_DESC"
+               default="inherit"
+               validate="options">
+            <option value="inherit">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_TEXT_INHERIT</option>
+            <option value="light">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_TEXT_LIGHT</option>
+            <option value="dark">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_OVERLAY_TEXT_DARK</option>
+        </field>
+        <field name="jg_uikit_gallery_image_ratio"
+               type="list"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_IMAGE_RATIO"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_IMAGE_RATIO_DESC"
+               default="original"
+               validate="options">
+            <option value="original">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_IMAGE_RATIO_ORIGINAL</option>
+            <option value="landscape">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_IMAGE_RATIO_LANDSCAPE</option>
+            <option value="wide">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_IMAGE_RATIO_WIDE</option>
+            <option value="square">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_IMAGE_RATIO_SQUARE</option>
+            <option value="portrait">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_IMAGE_RATIO_PORTRAIT</option>
+        </field>
+        <field name="jg_uikit_gallery_title_position"
+               type="list"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_TITLE_POSITION"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_TITLE_POSITION_DESC"
+               default="overlay"
+               validate="options">
+            <option value="overlay">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_TITLE_POSITION_OVERLAY</option>
+            <option value="below">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_TITLE_POSITION_BELOW</option>
+            <option value="hidden">COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_TITLE_POSITION_HIDDEN</option>
+        </field>
+        <field name="jg_uikit_gallery_button_text"
+               type="text"
+               label="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_BUTTON_TEXT"
+               description="COM_JOOMGALLERY_CONFIG_UIKIT_GALLERY_BUTTON_TEXT_DESC"
+               default="View"
+               filter="string" />
+    </fieldset>
+
     <fieldset type="tab" name="frontend-galleryview" label="COM_JOOMGALLERY_CONFIG_TAB_GALLERY_VIEW">
         <field name="jg_gallery_view_browse_categories_link"
                type="list"
@@ -848,6 +948,10 @@
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
+        <field name="gallery_view_ordering_note"
+               type="note"
+               description="COM_JOOMGALLERY_CONFIG_SEARCH_PROVIDER_ORDERING_NOTE"
+               class="mt-1 alert alert-info" />
         <field name="jg_gallery_view_ordering"
                type="list"
                label="COM_JOOMGALLERY_CONFIG_SORT_IMAGES"
@@ -1300,6 +1404,32 @@
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
+        <field
+            name="jg_lightbox_show_tags"
+            type="radio"
+            label="COM_JOOMGALLERY_CONFIG_CATEGORY_LIGHTBOX_SHOW_TAGS"
+            description="COM_JOOMGALLERY_CONFIG_CATEGORY_LIGHTBOX_SHOW_TAGS_DESC"
+            default="0"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            showon="jg_category_view_image_link:lightgallery[OR]jg_category_view_title_link:lightgallery"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_category_view_show_tags_label"
+            type="radio"
+            label="COM_JOOMGALLERY_CONFIG_CATEGORY_VIEW_TAGS_LABEL"
+            description="COM_JOOMGALLERY_CONFIG_CATEGORY_VIEW_TAGS_LABEL_DESC"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            showon="jg_category_view_show_tags:1[OR]jg_lightbox_show_tags:1"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
     </fieldset>
 
     <fieldset type="tab" name="frontend-detailview" label="COM_JOOMGALLERY_MENU_SINGLE_IMAGE_VIEW_OPTIONS">
@@ -1307,6 +1437,13 @@
                type="jgimagetype"
                label="COM_JOOMGALLERY_CONFIG_VIEW_IMAGETYPE"
                description="COM_JOOMGALLERY_CONFIG_VIEW_IMAGETYPE_DESC"
+               default="detail"
+               validate="options"
+        />
+        <field name="jg_detail_view_social_image_type"
+               type="jgimagetype"
+               label="COM_JOOMGALLERY_CONFIG_SOCIAL_IMAGE_TYPE"
+               description="COM_JOOMGALLERY_CONFIG_SOCIAL_IMAGE_TYPE_DESC"
                default="detail"
                validate="options"
         />
@@ -1320,6 +1457,17 @@
             >
             <option value="0">JNO</option>
             <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_title_position"
+            type="list"
+            label="COM_JOOMGALLERY_CONFIG_DETAIL_TITLE_POSITION"
+            description="COM_JOOMGALLERY_CONFIG_DETAIL_TITLE_POSITION_DESC"
+            default="below"
+            validate="options"
+            >
+            <option value="below">COM_JOOMGALLERY_CONFIG_DETAIL_TITLE_BELOW</option>
+            <option value="above">COM_JOOMGALLERY_CONFIG_DETAIL_TITLE_ABOVE</option>
         </field>
         <field
             name="jg_detail_view_show_category"
@@ -1347,7 +1495,6 @@
             name="jg_detail_view_show_imgdate"
             type="radio"
             label="COM_JOOMGALLERY_DATE"
-            description="COM_JOOMGALLERY_DATE_DESC"
             default="1"
             layout="joomla.form.field.radio.switcher"
             validate="options"
@@ -1379,6 +1526,125 @@
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
+        <field
+            name="jg_detail_view_show_tags"
+            type="radio"
+            label="COM_JOOMGALLERY_TAGS"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_show_image_size"
+            type="radio"
+            label="COM_JOOMGALLERY_CONFIG_DETAIL_SHOW_IMAGE_SIZE"
+            description="COM_JOOMGALLERY_CONFIG_DETAIL_SHOW_IMAGE_SIZE_DESC"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field name="jg_detail_view_show_copyright"
+               type="radio"
+               label="COM_JOOMGALLERY_CONFIG_DETAIL_SHOW_COPYRIGHT"
+               description="COM_JOOMGALLERY_CONFIG_DETAIL_SHOW_COPYRIGHT_DESC"
+               default="1"
+               layout="joomla.form.field.radio.switcher"
+               validate="options">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_show_metadata"
+            type="radio"
+            label="COM_JOOMGALLERY_IMGMETADATA"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_metadata_keys"
+            type="text"
+            label="COM_JOOMGALLERY_CONFIG_IMPORTANT_METADATA_KEYS"
+            description="COM_JOOMGALLERY_CONFIG_IMPORTANT_METADATA_KEYS_DESC"
+            default="Model,Make,DateTimeOriginal,DateTime"
+            filter="string"
+            showon="jg_detail_view_show_metadata:1"
+        />
+        <field
+            name="detail_view_interactions"
+            type="note"
+            label="COM_JOOMGALLERY_CONTROL_INTERACTION"
+            class="mt-4"
+        />
+        <field
+            name="jg_detail_view_show_voting_btn"
+            type="radio"
+            label="COM_JOOMGALLERY_VOTES"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_show_download_btn"
+            type="radio"
+            label="COM_JOOMGALLERY_DOWNLOAD"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_show_comment_btn"
+            type="radio"
+            label="COM_JOOMGALLERY_COMMENT"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_show_favorite_btn"
+            type="radio"
+            label="COM_JOOMGALLERY_FAVOURITE"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="jg_detail_view_show_share_btn"
+            type="radio"
+            label="COM_JOOMGALLERY_SHARING"
+            default="1"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="detail_view_stats"
+            type="note"
+            label="COM_JOOMGALLERY_CONTROL_STATISTIC"
+            class="mt-4"
+        />
         <field
             name="jg_detail_view_show_votes"
             type="radio"
@@ -1423,28 +1689,129 @@
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
-        <field
-            name="jg_detail_view_show_tags"
-            type="radio"
-            label="COM_JOOMGALLERY_TAGS"
-            default="1"
-            layout="joomla.form.field.radio.switcher"
-            validate="options"
-            >
+        <field name="jg_detail_view_show_comments"
+               type="radio"
+               label="COM_JOOMGALLERY_COMMENTS"
+               default="1"
+               layout="joomla.form.field.radio.switcher"
+               validate="options">
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
-        <field
-            name="jg_detail_view_show_metadata"
-            type="radio"
-            label="COM_JOOMGALLERY_IMGMETADATA"
-            default="1"
-            layout="joomla.form.field.radio.switcher"
-            validate="options"
-            >
+    </fieldset>
+  </fieldset>
+
+  <fieldset type="tab" name="apis" label="COM_JOOMGALLERY_CONFIG_TAB_APIS" note="apis">
+    <fieldset type="tab" name="apis-aiint" label="COM_JOOMGALLERY_CONFIG_TAB_AI_INTERFACE">
+      <field name="aiint_note"
+              type="note"
+              description="COM_JOOMGALLERY_CONFIG_AIINT_NOTE_LONG" />
+      <field name="jg_aiint_keys_storage"
+             type="radio"
+             default="configuration"
+             global_only="true"
+             layout="joomla.form.field.radio.switcher"
+             validate="options"
+             label="COM_JOOMGALLERY_CONFIG_AIINT_KEYS_STORAGE_LABEL"
+             description="COM_JOOMGALLERY_CONFIG_AIINT_KEYS_STORAGE_LONG" >
+          <option value="configuration">COM_JOOMGALLERY_CONFIG_AIINT_KEYS_STORAGE_CONFIG</option>
+          <option value="user">COM_JOOMGALLERY_CONFIG_AIINT_KEYS_STORAGE_USER</option>
+      </field>
+      <field name="jg_aiint_host"
+             type="text"
+             default="https://ai.joomgalleryfriends.net/api/v1"
+             label="COM_JOOMGALLERY_CONFIG_AIINT_HOST_LABEL"
+             description="COM_JOOMGALLERY_CONFIG_AIINT_HOST_LONG" />
+      <field name="jg_aiint_key"
+             type="textarea"
+             default=""
+             rows="2"
+             showon="jg_aiint_keys_storage:configuration"
+             label="COM_JOOMGALLERY_CONFIG_AIINT_KEY_LABEL"
+             description="COM_JOOMGALLERY_CONFIG_AIINT_KEY_LONG" />
+      <field name="jg_aiint_force_slash"
+             type="radio"
+             label="COM_JOOMGALLERY_CONFIG_AIINT_FORCE_SLASH_LABEL"
+             description="COM_JOOMGALLERY_CONFIG_AIINT_FORCE_SLASH_LONG"
+             default="0"
+             layout="joomla.form.field.radio.switcher"
+             validate="options" >
             <option value="0">JNO</option>
             <option value="1">JYES</option>
-        </field>
+      </field>
+      <field name="check_aiint"
+             type="aibutton"
+             script="com_joomgallery.aiinterface"
+             clientname="JG-Configuration"
+             label="COM_JOOMGALLERY_CONFIG_AIINT_CHECK_CONNECTION_LABEL" />
+      <field name="spacer5"
+             label="COM_JOOMGALLERY_CONFIG_AIINT_AIS_LABEL"
+             type="spacer"
+             showon="jg_aiint_keys_storage:configuration"
+             hr="false" >
+      </field>
+      <field name="jg_aiint_provider_keys"
+             type="subform"
+             formsource="administrator/components/com_joomgallery/forms/subform_ai_provider_keys.xml"
+             label="COM_JOOMGALLERY_CONFIG_AIINT_PROV_KEYS_LABEL"
+             description="COM_JOOMGALLERY_CONFIG_AIINT_PROV_KEYS_LONG"
+             multiple="true"
+             showon="jg_aiint_keys_storage:configuration" />
+      <field name="spacer4"
+            label="COM_JOOMGALLERY_CONFIG_AIINT_TAGGING_LABEL"
+            type="spacer"
+            hr="false" >
+      </field>
+      <field name="jg_aiint_tags_imagetype"
+             type="jgimagetype"
+             label="COM_JOOMGALLERY_CONFIG_VIEW_IMAGETYPE"
+             description="COM_JOOMGALLERY_CONFIG_AIINT_TAGS_IMAGETYPE_LONG"
+             default="detail"
+             validate="options" />
+      <field name="jg_aiint_tags_maxdim"
+            type="number"
+            default="500"
+            validate="number"
+            filter="integer"
+            label="COM_JOOMGALLERY_CONFIG_AIINT_MAXDIM_LABEL"
+            description="COM_JOOMGALLERY_CONFIG_AIINT_MAXDIM_LONG" />
+      <field name="jg_aiint_tags_preload"
+            type="number"
+            default="0"
+            min="0"
+            step="1"
+            validate="number"
+            filter="integer"
+            label="COM_JOOMGALLERY_CONFIG_AIINT_LOAD_TAGS_LABEL"
+            description="COM_JOOMGALLERY_CONFIG_AIINT_LOAD_TAGS_LONG" />
+      <field name="jg_aiint_tags_privacy_checked"
+            type="radio"
+            default="0"
+            layout="joomla.form.field.radio.switcher"
+            validate="options"
+            label="COM_JOOMGALLERY_CONFIG_AIINT_PRIVACY_CHECKED_LABEL"
+            description="COM_JOOMGALLERY_CONFIG_AIINT_PRIVACY_CHECKED_LONG" >
+        <option value="0">JNO</option>
+        <option value="1">JYES</option>
+      </field>
+      <field name="jg_aiint_tags_casesens"
+            type="list"
+            default="1"
+            validate="options"
+            label="COM_JOOMGALLERY_CONFIG_AIINT_TAGS_CASESENS_LABEL"
+            description="COM_JOOMGALLERY_CONFIG_AIINT_TAGS_CASESENS_LONG" >
+        <option value="1">COM_JOOMGALLERY_CONFIG_AIINT_SENSITIVE</option>
+        <option value="0">COM_JOOMGALLERY_CONFIG_AIINT_INSENSITIVE</option>
+      </field>
+      <field name="jg_aiint_tags_caseupper"
+            type="list"
+            default="1"
+            validate="options"
+            label="COM_JOOMGALLERY_CONFIG_AIINT_TAGS_CASEUPPER_LABEL"
+            description="COM_JOOMGALLERY_CONFIG_AIINT_TAGS_CASEUPPER_LONG" >
+        <option value="1">COM_JOOMGALLERY_CONFIG_AIINT_UPPERCASE</option>
+        <option value="0">COM_JOOMGALLERY_CONFIG_AIINT_LOWERCASE</option>
+      </field>
     </fieldset>
   </fieldset>
 
