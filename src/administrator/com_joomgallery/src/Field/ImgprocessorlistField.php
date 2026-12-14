@@ -110,6 +110,19 @@ class ImgProcessorListField extends ListField
     $component->delIMGtools();
 
 
+    // Check Imagick (PHP extension)
+    $component->createIMGtools('imk');
+
+    if($version = $component->getIMGtools()->version())
+    {
+      $descs['imk'] = Text::sprintf('COM_JOOMGALLERY_CONFIG_IMAGICK_VERSION', $version);
+    }
+    else
+    {
+      $descs['imk'] = Text::_('COM_JOOMGALLERY_CONFIG_IMAGICK_MISSING');
+    }
+    $component->delIMGtools();
+
     // Load plugins in order to search for additional ImageProcessor plugins
     PluginHelper::importPlugin('joomgallery');
     $plugins = Factory::getApplication()->triggerEvent('onJoomImgProcessorGetName');
