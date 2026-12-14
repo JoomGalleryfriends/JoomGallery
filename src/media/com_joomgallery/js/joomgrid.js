@@ -94,17 +94,30 @@ var callback = function() {
       });
     }
 
-    // Load justified for grid selected by gridclass (category images)
-    if(settings.layout == 'justified' && document.querySelectorAll('.justified').length > 0) {
-      addEventListener('load', _ => {
-      const imgs = document.querySelectorAll('.' + settings.gridclass + ' img');
-      const options = {
-        idealHeight: settings.justified.height,
-        rowGap: settings.justified.gap,
-        columnGap: settings.justified.gap,
+    // Scope justified layout to the container identified by this grid's settings.
+    if(settings.layout == 'justified' && grid) {
+      const initialiseJustified = () => {
+        const imgs = grid.querySelectorAll('img.jg-image-thumb');
+
+        // ImgJust requires at least one image to calculate its rows.
+        if(imgs.length === 0) {
+          return;
+        }
+
+        const options = {
+          idealHeight: settings.justified.height,
+          rowGap: settings.justified.gap,
+          columnGap: settings.justified.gap,
+        };
+        window.joomGrid[itemid].justified_obj = new ImgJust(grid, imgs, options);
       };
-      window.joomGrid[itemid].justified_obj = new ImgJust(grid, imgs, options);
-      });
+
+      // Image dimensions are available after load, including late initialisation.
+      if(document.readyState === 'complete') {
+        initialiseJustified();
+      } else {
+        addEventListener('load', initialiseJustified, {once: true});
+      }
     }
 
     // Infinity scroll or load more
