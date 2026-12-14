@@ -67,8 +67,8 @@ Text::script('SUCCESS');
   <?php if(empty($this->error) && !empty($this->migrateables)) : ?>
     <?php foreach($this->migrateables as $key => $migrateable) : ?>
       <?php
-        $type  = $migrateable->get('type');
-        $total = \count($migrateable->get('queue')) + $migrateable->get('failed')->count() + $migrateable->get('successful')->count();
+        $type  = $migrateable->type;
+        $total = \count($migrateable->queue) + \count($migrateable->failed) + \count($migrateable->successful);
 
         $dependentCompleted = true;
 
