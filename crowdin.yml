@@ -40,21 +40,21 @@ files:
   - source: /src/plugins/system/joomowner/language/en-GB/plg_system_joomowner.sys.ini
     translation: /src/plugins/system/joomowner/language/%locale%/%original_file_name%
     update_option: update_as_unapproved
-  - source: /src/plugins/console/joomconsole/language/en-GB/plg_system_joomowner.ini
+  - source: /src/plugins/console/joomconsole/language/en-GB/en-GB.plg_console_joomconsole.ini
     translation: /src/plugins/console/joomconsole/language/%locale%/%original_file_name%
     update_option: update_as_unapproved
-  - source: /src/plugins/console/joomconsole/language/en-GB/plg_system_joomowner.sys.ini
+  - source: /src/plugins/console/joomconsole/language/en-GB/en-GB.plg_console_joomconsole.sys.ini
     translation: /src/plugins/console/joomconsole/language/%locale%/%original_file_name%
     update_option: update_as_unapproved
-  - source: /src/plugins/finder/joomgallery/language/en-GB/plg_system_joomgallery.ini
+  - source: /src/plugins/finder/joomgallery/language/en-GB/plg_finder_joomgallery.ini
     translation: /src/plugins/finder/joomgallery/language/%locale%/%original_file_name%
     update_option: update_as_unapproved
-  - source: /src/plugins/finder/joomgallery/language/en-GB/plg_system_joomgallery.sys.ini
+  - source: /src/plugins/finder/joomgallery/language/en-GB/plg_finder_joomgallery.sys.ini
     translation: /src/plugins/finder/joomgallery/language/%locale%/%original_file_name%
     update_option: update_as_unapproved
-  - source: /src/plugins/task/joomgallery/language/en-GB/plg_system_joomgallery.sys.ini
+  - source: /src/plugins/task/joomgallery/language/en-GB/plg_task_joomgallery.sys.ini
     translation: /src/plugins/task/joomgallery/language/%locale%/%original_file_name%
     update_option: update_as_unapproved
-  - source: /src/plugins/task/joomgallery/language/en-GB/plg_system_joomgallery.ini
+  - source: /src/plugins/task/joomgallery/language/en-GB/plg_task_joomgallery.ini
     translation: /src/plugins/task/joomgallery/language/%locale%/%original_file_name%
     update_option: update_as_unapproved
