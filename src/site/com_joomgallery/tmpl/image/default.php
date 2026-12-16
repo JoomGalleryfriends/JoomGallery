@@ -214,6 +214,32 @@ foreach($metadataItems as $metadataItem)
 // HTML Metadata
 $app = Factory::getApplication();
 $doc = $app->getDocument();
+// Set image meta title
+$title = $this->item->title ?? '';
+$sitename = $app->get('sitename');
+$sitename_pagetitles = (int) $app->get('sitename_pagetitles', 0);
+
+$prefix = Text::_('COM_JOOMGALLERY_META_TITLE_PREFIX');
+$baseTitle = trim($prefix . ' ' . $title);
+
+if($sitename_pagetitles === 0)
+{
+    $fullTitle = $baseTitle;
+}
+elseif($sitename_pagetitles === 1)
+{
+    $fullTitle = $sitename . ' - ' . $baseTitle;
+}
+elseif($sitename_pagetitles === 2)
+{
+    $fullTitle = $baseTitle . ' - ' . $sitename;
+}
+else
+{
+    $fullTitle = $baseTitle;
+}
+
+$doc->setTitle($fullTitle);
 // Reuse the document title/description prepared by the view for social previews.
 $socialType = $this->params['configs']->get('jg_detail_view_social_image_type', 'detail', 'STRING');
 $socialInfo = $this->imageInfo;
