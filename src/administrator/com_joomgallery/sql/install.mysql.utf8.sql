@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS `#__joomgallery_configs` (
 `jg_gallery_view_searchprovider` VARCHAR(15) NOT NULL DEFAULT "finder",
 `jg_gallery_view_autosuggest` TINYINT(1) NOT NULL DEFAULT 1,
 `jg_gallery_view_ordering` VARCHAR(25) NOT NULL DEFAULT "a.hits DESC",
+`jg_gallery_view_framework` VARCHAR(25) NOT NULL DEFAULT "joomla",
 `jg_uikit_gallery_gap` VARCHAR(25) NOT NULL DEFAULT "small",
 `jg_uikit_gallery_masonry` TINYINT(1) NOT NULL DEFAULT 0,
 `jg_uikit_gallery_lightbox` TINYINT(1) NOT NULL DEFAULT 1,
