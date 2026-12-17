@@ -1,145 +1,80 @@
 # JoomGallery
 
-<img src="https://www.joomgalleryfriends.net/images/modulbilder/logo-joomgalleryfriends.svg" width="700" title="JoomGalleryfriends Logo">
+<img src="https://www.joomgalleryfriends.net/images/modulbilder/logo-joomgalleryfriends.svg" width="700" alt="JoomGalleryfriends logo">
 
-This is the repository of the JoomGallery component for Joomla! 4 and newer.
+**An open-source, self-hosted image gallery and photo management application built on top of Joomla!**
 
-**Project-Website:**
-https://www.joomgalleryfriends.net/
+JoomGallery helps photographers, communities/associations and website owners to publish and manage large image collections on their own infrastructure (on-premises). It combines galleries and collections with metadata handling, configurable image derivatives, flexible access permissions, and integration with the [Joomla! CMS](https://github.com/joomla/joomla-cms).
 
-**Support-Forum:**
-https://www.forum.joomgalleryfriends.net
+**[Project website](https://www.joomgalleryfriends.net/) · [Features](https://www.joomgalleryfriends.net/en/features.html) · [Releases](https://github.com/JoomGalleryfriends/JoomGallery/releases) · [Support forum](https://www.forum.joomgalleryfriends.net/) · [Documentation](https://www.joomgalleryfriends.net/en/documentation.html) · [Report an issue](https://github.com/JoomGalleryfriends/JoomGallery/issues)**
 
-**Non-binding roadmap (DE):**
-https://www.forum.joomgalleryfriends.net/forum/index.php?thread/483-unverbindliche-roadmap/&postID=2880#post2880
+<p>&nbsp;</p>
 
-**Project Presentation (DE):**
-https://docs.google.com/presentation/d/1kXGfGRrHswU0M3yh0zUvOwW1fYqB07cksHzNxzcEyxI
+[![](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=2TBYDQ88VH4PW)
 
-## Translation
+<p>&nbsp;</p>
+
+## Why JoomGallery?
+
+- **Own your images:** Host your website and images yourself on your chosen server or hosting provider and stay the full owner of your content.
+- **Work with image metadata:** Read and edit EXIF/IPTC information and use selected metadata when populating image titles, descriptions, dates and tags during upload.
+- **Organize sizeable collections:** Manage images with categories, keywords/tags and user collections; the project is designed with large galleries in mind.
+- **Control image presentation:** Configure image derivative sizes, select supported processing backends (GD/ImageMagick), and customize frontend layouts through Joomla! templates and overrides.
+- **Manage access:** Use Joomla! integrated access control to manage permissions and public or restricted content.
+- **Extend and integrate:** Use Joomla! plugins, modules, custom fields and supported filesystem integrations to extend JoomGalleries possibilities.
+
+**JoomGallery is a gallery and image management component, not an out-of-the-box checkout platform.** Additional integrations ere necessary for sales workflows.
+
+## Getting started
+
+1. Install a compatible, supported Joomla! version on your hosting infrastructure.
+2. Obtain a published JoomGallery release from [GitHub Releases](https://github.com/JoomGalleryfriends/JoomGallery/releases) or the official project website. For production use, prefer a tagged release over a development-branch ZIP.
+3. Install the package using Joomla!'s extension installer, then configure categories, image processing, permissions and gallery presentation.
+4. Consult the [project website](https://www.joomgalleryfriends.net/), [support forum](https://www.forum.joomgalleryfriends.net/) and [documentation](https://www.joomgalleryfriends.net/en/documentation.html) for instructions and help.
+
+Check the release notes for the **supported Joomla! and PHP versions** before upgrading or installing. Older Joomla! versions are not necessarily supported by current releases.
+
+## Project status and continuity
+
+**This `JoomGalleryfriends/JoomGallery` repository is maintained by the current JoomGallery volunteer community.**
+
+JoomGallery began in 2005 as a fork of the `PonyGallery` for Mambo and has been developed by successive groups of volunteer contributors. In 2019, the JoomGallery friends community took up its continued development with permission to fork the original code. We respect and acknowledge the work of earlier contributors.
+
+You may also find the historical GitHub organization at [`JoomGallery/JoomGallery`](https://github.com/JoomGallery/JoomGallery). **That organization is controlled by its initial owners and is not accessible for the current maintainers.** It remains part of the project's history; its absent activity is not an indicator of the maintenance status of today's JoomGallery.
+
+The full history can be found on the [project website](https://www.joomgalleryfriends.net/en/history.html).
+
+## Community and support
+
+JoomGallery is developed and maintained by volunteers. Contributions of code, testing, translations, documentation and support are very welcome.
+
+| Your goal | Where to go |
+| --- | --- |
+| Learn about capabilities | [Features](https://www.joomgalleryfriends.net/en/features.html) |
+| Download a release | [GitHub Releases](https://github.com/JoomGalleryfriends/JoomGallery/releases) |
+| Needing support | [Community forum](https://www.forum.joomgalleryfriends.net/) |
+| Need additional information | [Documentation](https://www.joomgalleryfriends.net/en/documentation.html) |
+| Report an issue or bug | [GitHub Issues](https://github.com/JoomGalleryfriends/JoomGallery/issues) |
+| Contribute code or test changes | [Contributing guide](.github/CONTRIBUTING.md) |
+| Privately report a vulnerability | [Security policy](.github/SECURITY.md) |
+| Translate JoomGallery | [Crowdin](https://joomla.crowdin.com/joomgallery) |
 
 <a href="https://joomla.crowdin.com/joomgallery" rel="nofollow"><img style="width:140;height:40px" src="https://badges.crowdin.net/badge/dark/crowdin-on-light@2x.png" alt="Translated with Crowdin" /></a>
 
 [![Crowdin](https://badges.crowdin.net/e/a74b79c0af70ca6f1c1e610704f1c44c/localized.svg)](https://joomla.crowdin.com/joomgallery)
 
-## Want to donate?
+## Roadmap and development
 
-JoomGallery is an OpenSource project and is developed by users for users. So if you are using JoomGallery feel free to contribute to the project...
+Development is community driven. Priorities can change depending on available volunteers. For a hint of future work, see the [non-binding roadmap (German)](https://www.forum.joomgalleryfriends.net/forum/index.php?thread/483-unverbindliche-roadmap/&postID=2880#post2880) and the repository's [issues](https://github.com/JoomGalleryfriends/JoomGallery/issues) and [pull requests](https://github.com/JoomGalleryfriends/JoomGallery/pulls).
 
-[![](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=2TBYDQ88VH4PW)
+For the development environment, quality checks and contribution workflow, see [CONTRIBUTING.md](.github/CONTRIBUTING.md). Please avoid reporting vulnerabilities in public issues; follow [SECURITY.md](.github/SECURITY.md).
 
-## Literature
+## License and independence
 
-The JoomGallery component is developed following the current Joomla! 4+ Paradigm. Following you find some online resources explaining them.
+JoomGallery is free and open-source software distributed under the **[GNU General Public License version 3.0](LICENSE)**. It is a community project, not a proprietary photo-hosting service. Running JoomGallery on your own infrastructure keeps you in control of your image files and hosting arrangements.
 
-### Joomla 4 extension development docs
-- [Robbies video series on Joomla 4 component development](https://www.youtube.com/playlist?list=PLzio09PZm6TuXGnu-ptpVb90Szkawy9IV)
-- [Official Joomla! Programmers Documentation](https://manual.joomla.org/)
-- [Official Joomla! 4 component development docs](https://docs.joomla.org/J4.x:Developing_an_MVC_Component/Introduction)
-- [Nicholas book on Joomla 4 development](https://www.dionysopoulos.me/book.html)
-- [Mattermost channel for Joomla developers](https://joomlacommunity.cloud.mattermost.com/main/channels/extension-development-room)
+JoomGallery is not affiliated with or endorsed by the Joomla! Project or Open Source Matters.
 
-<hr>
+## Support the project
 
-## Contribute code
-
-Just like the CMS Joomla!, the gallery component JoomGallery is an Open Source project and exists because of its community. Which means that everything in the project is developed and maintained by users of the JoomGallery.
-Therefore we ask you to use your skills and knowledge to contribute to the project. Here on GitHub you can help coding and developing the extension.
-
-Following the JoomGalleries coding documentation:
-
-- [Release-Strategy](docs/Releasestrategy.md)
-- [Codestyle guide for PHP](docs/Codestyleguide.md)
-- [Contribution guide](/docs/Contribution.md)
-
-### Setup development environment
-https://docs.joomla.org/Setting_up_your_workstation_for_Joomla_development
-
-The deployable extension tree lives in `src/`. Development dependencies are installed in the repository-level `vendor/`, while runtime dependencies shipped with the component are installed in `src/administrator/com_joomgallery/vendor/`.
-
-After cloning, run:
-
-```sh
-composer install
-```
-
-Put a Joomla installation in the gitignored `joomla/` directory for PHPStan and Rector type discovery. The available checks (no file writes) are:
-
-```sh
-composer cs-check
-composer phpcs
-composer phpstan
-composer rector
-```
-
-`composer rector` is a dry run. Review its output before invoking `vendor/bin/rector process` without `--dry-run`.
-
-To apply code-style fixes, you can do by
-
-```sh
-./vendor/bin/php-cs-fixer fix
-./vendor/bin/phpcbf -p --standard=ruleset.xml src
-./vendor/bin/php-cs-fixer fix
-```
-
-**Webserver recommendation:**
-- https://wampserver.aviatechno.net/ (Windows only)
-- https://www.apachefriends.org/index.html (Windows, Linux and macOS)
-
-**IDE/Editor recommendation:**
-- https://www.jetbrains.com/phpstorm/ (Windows, Linux and macOS)
-- https://code.visualstudio.com/ (Windows, Linux and macOS)
-
-**Git-Client recommendation:**
-- https://desktop.github.com/ (Windows and macOS)
-
-**Recommendet approach for proper versioning with Git:**
-1. Checkout the repo into a folder of your choice
-2. Download the source code of the dev-branch as zip file and install it on Joomla
-3. Remove the installed component folders within your Joomla installation
-   - administrator/components/com_joomgallery
-   - components/com_joomgallery
-   - media/com_joomgallery
-   - plugins/finder/joomgallerycategories
-   - plugins/finder/joomgalleryimages
-   - plugins/privacy/joomgalleryimages
-   - plugins/webservices/joomgallery
-4. Create symbolic links from those folders to the corresponding folders within the checked out copy of the repository
-5. The referenced copy of your component can be properly versioned using Git
-
-**Symbolic link generator tool for windows:**
-https://schinagl.priv.at/nt/hardlinkshellext/linkshellextension.html
-
-<hr>
-
-## Testing
-
-Testing is an integrate part of the development process and can be done even without coding skills. Just look at the tab `Pull requests` to see which code changes need testing. If you want to test a code change, this is how to do it:
-
-<video class="ratio ratio-16x9" control="controls"><source src="https://www.joomgalleryfriends.net/images/videos/install-a-pr.mp4" type="video/mp4">Your browser does not support the video tag</video>
-
-1. Open the Pull request (PR) you want to test
-2. Scroll down the comments feed of the PR all the way to the bottom
-3. Open the accordion **All checks have passed**
-4. Open the link **PR Build Artifact / build-pr-zip**
-5. Change on the left navigation to **Summary**
-6. Click the link in the **Artifacts** section which has the name "JoomGallery-PRname"
-7. A zip file of the PR gets created and downloaded
-8. Install the zip file in your Joomla!
-9. Perform tests where the PR changes anything
-10. If you find a bug or unexpected behaviour, post a comment in the pull request with the following content:
-
-### Issue reporting
-
-#### Steps to reproduce the issue
-List the steps to perform in order to reproduce the issue you found
-#### Expected result
-What would you have expected should have happen?
-#### Actual result
-What did really happen?
-#### System information
-- PHP-Version
-- Database type and version
-- (ImageMagick version)
-#### Additional comments
-Anything else that you think is important for the developer to fix the issue
+If JoomGallery is useful to you, consider contributing translations, documentation, testing, code or community support. Donations also help cover project infrastructure and volunteer development costs: [Support JoomGallery](https://www.joomgalleryfriends.net/).

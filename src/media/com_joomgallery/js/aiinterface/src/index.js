@@ -2171,7 +2171,8 @@ class AIinterface {
     }
 
     return estimates.reduce((total, estimate) => {
-      const seconds = Number(estimate?.time);
+      // endpoint returns the estimated time in milliseconds
+      const seconds = Number(estimate?.time) / 1000;
 
       return total + (Number.isFinite(seconds) && seconds > 0 ? seconds : 0);
     }, 0);

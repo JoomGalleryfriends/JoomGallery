@@ -529,7 +529,7 @@ class TagsModel extends JoomListModel
    *
    * @return  array  Associative array indexed by image id
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   public function getMappedTitlesByImageIds(array $imageIds): array
   {

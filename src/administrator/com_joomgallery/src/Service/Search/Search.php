@@ -136,7 +136,7 @@ class Search implements SearchInterface
    *
    * @return  array<string, array|null>
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   public function getDisplayFields(): array
   {
@@ -207,7 +207,7 @@ class Search implements SearchInterface
    *
    * @return  bool  True when provider ordering was applied.
    *
-   * @since   __DEPLOY_VERSION__
+   * @since   4.5.0
    */
   public function applyOrderingToQuery(QueryInterface $query): bool
   {
