@@ -52,7 +52,7 @@ class AssociateModel extends JoomAdminModel
     $input      = $this->app->getInput();
     $limitstart = max(0, $input->getInt('limitstart', 0));
 
-    return array_slice($items, $limitstart, $this->limit);
+    return \array_slice($items, $limitstart, $this->limit);
   }
 
   /**
@@ -62,7 +62,7 @@ class AssociateModel extends JoomAdminModel
    */
   public function getTotal()
   {
-    return count($this->getAllItems());
+    return \count($this->getAllItems());
   }
 
   /**
@@ -96,13 +96,13 @@ class AssociateModel extends JoomAdminModel
     $query = $db->getQuery(true)
     ->select(
         [
-        $db->quoteName('id'),
-        $db->quoteName('title'),
-        $db->quoteName('alias'),
-        $db->quoteName('description'),
-        $db->quoteName('language'),
-        $db->quoteName('catid'),
-        $db->quoteName('image_ref'),
+          $db->quoteName('id'),
+          $db->quoteName('title'),
+          $db->quoteName('alias'),
+          $db->quoteName('description'),
+          $db->quoteName('language'),
+          $db->quoteName('catid'),
+          $db->quoteName('image_ref'),
         ]
     )
       ->from($db->quoteName('#__joomgallery'))

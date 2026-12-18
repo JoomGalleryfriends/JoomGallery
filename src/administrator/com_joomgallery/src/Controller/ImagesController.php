@@ -189,7 +189,7 @@ class ImagesController extends JoomAdminController
     {
       $sourceId = (int) $sourceId;
 
-      if($sourceId <= 0 || !is_array($languages))
+      if($sourceId <= 0 || !\is_array($languages))
       {
         continue;
       }
@@ -206,7 +206,7 @@ class ImagesController extends JoomAdminController
 
       foreach($languages as $language => $fields)
       {
-        if(!is_array($fields))
+        if(!\is_array($fields))
         {
           continue;
         }
