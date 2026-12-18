@@ -19,6 +19,7 @@ use Joomgallery\Component\Joomgallery\Administrator\View\JoomGalleryView;
 use Joomla\CMS\HTML\Helpers\Sidebar;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\GenericDataException;
+use Joomla\CMS\Pagination\Pagination;
 use Joomla\CMS\Toolbar\Toolbar;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Joomla\Component\Content\Administrator\Extension\ContentComponent;
@@ -35,6 +36,8 @@ class HtmlView extends JoomGalleryView
 
   protected $pagination;
 
+  protected $total = 0;
+
   /**
    * Display the view
    *
@@ -46,6 +49,33 @@ class HtmlView extends JoomGalleryView
    */
   public function display($tpl = null)
   {
+    if($this->getLayout() === 'associate')
+    {
+      if(!$this->getAcl()->checkACL('core.edit'))
+      {
+        throw new \Exception(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+      }
+
+    $model = $this->component->getMVCFactory()->createModel(
+        'Associate',
+        'Administrator',
+        ['ignore_request' => true]
+    );
+
+      $this->items = $model->getItems();
+      $this->total = $model->getTotal();
+
+      $limitstart = $this->app->getInput()->getInt('limitstart', 0);
+
+      $this->pagination = new Pagination($this->total, $limitstart, 10);
+
+      ToolbarHelper::title(Text::_('COM_JOOMGALLERY_ASSOCIATE_TITLE'), 'language');
+
+      parent::display($tpl);
+
+      return;
+    }
+
     /** @var ImagesModel $model */
     $model = $this->getModel();
 
@@ -134,8 +164,7 @@ class HtmlView extends JoomGalleryView
           ->text('JTOOLBAR_BATCH')
           ->toggleSplit(false)
           ->icon('fas fa-ellipsis-h')
-          ->buttonClass('btn btn-action')
-          ->listCheck(true);
+          ->buttonClass('btn btn-action');
 
         $batch_childBar = $batch_dropdown->getChildToolbar();
 
@@ -145,6 +174,12 @@ class HtmlView extends JoomGalleryView
           ->icon('fas fa-copy')
           ->task('images.duplicate')
           ->listCheck(true);
+
+        // Create associated images
+        $batch_childBar->standardButton('associate')
+          ->text('Create Associated Images')
+          ->icon('fas fa-language')
+          ->task('images.associateUnassociated');
       }
 
       // Image processing button
