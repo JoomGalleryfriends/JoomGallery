@@ -15,8 +15,10 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Controller;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomgallery\Component\Joomgallery\Administrator\Controller\JoomAdminController;
+use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Associations;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\Router\Route;
@@ -136,6 +138,184 @@ class ImagesController extends JoomAdminController
     }
 
     $this->setRedirect('index.php?option=' . _JOOM_OPTION . '&view=images');
+  }
+
+  /**
+   * Open the view for associating unassociated images.
+   *
+   * @return  void
+   *
+   * @since   4.6.0
+   */
+  public function associateUnassociated()
+  {
+    // Check for request forgeries
+    $this->checkToken();
+
+    // Check access permissions
+    if(!$this->getAcl()->checkACL('core.edit'))
+    {
+      throw new \Exception(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+    }
+
+    $this->setRedirect(
+        'index.php?option=' . _JOOM_OPTION . '&view=images&layout=associate'
+    );
+  }
+
+
+  /**
+   * Save language variants submitted from the associate view.
+   *
+   * @return  void
+   *
+   * @since   4.6.0
+   */
+  public function saveBatch()
+  {
+    $this->checkToken();
+
+    if(!$this->getAcl()->checkACL('core.edit'))
+    {
+      throw new \Exception(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+    }
+
+    $translations = $this->input->post->get('translations', [], 'array');
+    $model        = $this->getModel();
+    $created      = 0;
+    $errors       = [];
+
+    foreach($translations as $sourceId => $languages)
+    {
+      $sourceId = (int) $sourceId;
+
+      if($sourceId <= 0 || !is_array($languages))
+      {
+        continue;
+      }
+
+      $sourceImage = JoomHelper::getRecord('image', $sourceId);
+
+      if(!$sourceImage || empty($sourceImage->catid))
+      {
+        $errors[] = Text::sprintf(
+            'COM_JOOMGALLERY_ASSOCIATE_ERROR_INVALID_DATA',
+            $sourceId
+        );
+      }
+
+      foreach($languages as $language => $fields)
+      {
+        if(!is_array($fields))
+        {
+          continue;
+        }
+
+        $title = trim((string) ($fields['title'] ?? ''));
+
+        if($title === '')
+        {
+          continue;
+        }
+
+        $language = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $language);
+
+        if($language === '')
+        {
+        $errors[] = Text::sprintf(
+            'COM_JOOMGALLERY_ASSOCIATE_ERROR_INVALID_DATA',
+            $sourceId
+        );
+        }
+
+        // Resolve the target category for the requested language.
+        $categoryAssociations = Associations::getAssociations(
+            'com_joomgallery',
+            '#__joomgallery_categories',
+            'com_joomgallery.category',
+            (int) $sourceImage->catid,
+            'id',
+            '',
+            ''
+        );
+
+        if(!isset($categoryAssociations[$language]))
+        {
+        $errors[] = Text::sprintf(
+            'COM_JOOMGALLERY_ASSOCIATE_ERROR_NO_CATEGORY',
+            $sourceId,
+            $language
+        );
+          continue;
+        }
+
+        $targetCategoryId = (int) $categoryAssociations[$language]->id;
+
+        $data = [
+          'id'          => 0,
+          'catid'       => $targetCategoryId,
+          'title'       => $title,
+          'alias'       => trim((string) ($fields['alias'] ?? '')),
+          'description' => (string) ($fields['description'] ?? ''),
+        ];
+
+        $this->input->set('origin_id', $sourceId);
+        $this->input->set('forcedLanguage', $language);
+
+        try
+        {
+          if($model->save($data))
+          {
+            $created++;
+          }
+          else
+          {
+            $errors[] = Text::sprintf(
+                'COM_JOOMGALLERY_ASSOCIATE_ERROR_SAVE',
+                $sourceId,
+                $language,
+                $model->getError()
+            );
+          }
+        }
+        catch(\Throwable $e)
+        {
+        $errors[] = Text::sprintf(
+            'COM_JOOMGALLERY_ASSOCIATE_ERROR_SAVE',
+            $sourceId,
+            $language,
+            $e->getMessage()
+        );
+        }
+      }
+    }
+
+    // Reset request values after processing.
+    $this->input->set('origin_id', 0);
+    $this->input->set('forcedLanguage', '');
+
+    if($created > 0)
+    {
+      $this->setMessage(Text::_('JLIB_APPLICATION_SAVE_SUCCESS'));
+    }
+
+    foreach($errors as $error)
+    {
+      Factory::getApplication()->enqueueMessage($error, 'warning');
+    }
+
+    if($this->input->post->getInt('save2'))
+    {
+    $this->setRedirect(
+        'index.php?option=' . _JOOM_OPTION . '&view=images'
+    );
+    }
+    else
+    {
+    $this->setRedirect(
+        'index.php?option=' . _JOOM_OPTION . '&view=images&layout=associate'
+    );
+    }
   }
 
   /**
