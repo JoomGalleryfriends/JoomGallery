@@ -720,15 +720,23 @@ class ImageModel extends JoomAdminModel
     PluginHelper::importPlugin($this->events_map['save']);
 
     // Track the transaction used for creating a language variant.
-    $transactionStarted = false;
-    $db                 = $this->getDatabase();
+    $transactionStarted     = false;
+    $db                     = $this->getDatabase();
+    $fileManagerForRollback = null;
 
     $rollbackTransaction = function () use (
         $app,
         $db,
         $table,
-        &$transactionStarted
+        &$transactionStarted,
+        &$fileManagerForRollback
     ) {
+      // Restore physical files before rolling back the database reference.
+      if($fileManagerForRollback)
+      {
+        $fileManagerForRollback->rollbackSharedImageMove();
+      }
+
       if($transactionStarted)
       {
         $db->transactionRollback();
@@ -747,6 +755,22 @@ class ImageModel extends JoomAdminModel
       if( $pk > 0 )
       {
         $table->load($pk);
+
+        // Validate association constraints before any filesystem operation.
+        // createAssociations() rejects language-neutral records with language
+        // associations; doing this here prevents files being moved first.
+        if($this->associationsContext && Associations::isEnabled()
+          && ($data['language'] ?? $table->language) === '*'
+          && array_key_exists('associations', $data)
+          && !empty($data['associations']))
+        {
+          $message = Text::_('COM_JOOMGALLERY_ERROR_ALL_LANGUAGE_ASSOCIATED');
+          $this->setError($message);
+          $this->component->addLog($message, 'warning', 'jerror');
+
+          return false;
+        }
+
         $oldPublished = (int) $table->published;
         $oldHidden    = (int) $table->hidden;
         $oldAccess    = (int) $table->access;
@@ -856,8 +880,9 @@ class ImageModel extends JoomAdminModel
         }
       }
 
-      // Create file manager service
-      $manager = JoomHelper::getService('FileManager', [$data['catid']]);
+      // Create file manager service for the destination category.
+      $manager                = JoomHelper::getService('FileManager', [$data['catid']]);
+      $fileManagerForRollback = $manager;
 
       // Handle images if category was changed
       if( !$isNew && ( $catMoved || $aliasChanged ) )
@@ -1037,9 +1062,10 @@ class ImageModel extends JoomAdminModel
           $two_filesystems = [$src_img->filesystem, $table->filesystem];
         }
       }
-      elseif( $catMoved )
+      elseif( $catMoved && empty($old_table->image_ref) )
       {
-        // Get filesystem for new category
+        // Get filesystem for new category. Shared images resolve their source
+        // filesystem from #__joomgallery_img_ref and are handled separately.
         $tmp_config = new \Joomgallery\Component\Joomgallery\Administrator\Service\Config\DefaultConfig('com_joomgallery.category', $table->catid);
 
         if( $tmp_config->get('jg_filesystem', 'local-images') !== $table->filesystem )
@@ -1091,17 +1117,145 @@ class ImageModel extends JoomAdminModel
       // Filesystem changes
       $filesystem_success = true;
 
-      // Handle images if category was changed
-      if( !$isNew && $catMoved && empty($old_table->image_ref) )
+      // Shared-image moves also update the reference row. Keep both changes
+      // inside one database transaction and retain a physical-file rollback.
+      if(!$isNew && $catMoved && !empty($old_table->image_ref) && !$imgUploaded)
       {
-        if( $imgUploaded )
+        if(!$transactionStarted)
         {
-          // Delete old images
-          $filesystem_success = $manager->deleteImages($old_table);
+          $db->transactionStart();
+          $transactionStarted = true;
         }
-        else {
-          // Move old images to new location
+      }
+
+      // Handle images if category was changed. Shared image files are moved
+      // once through their reference; language variants must not move them again.
+      if(!$isNew && $catMoved)
+      {
+        if($imgUploaded)
+        {
+          if(empty($old_table->image_ref))
+          {
+            $filesystem_success = $manager->deleteImages($old_table);
+          }
+        }
+        else
+        {
           $filesystem_success = $manager->moveImages($old_table, $table->catid);
+        }
+      }
+
+      // Point the shared reference at the destination only after all image
+      // types have been staged successfully.
+      if($filesystem_success && !$isNew && $catMoved && !empty($old_table->image_ref) && !$imgUploaded)
+      {
+        $referencePath = $manager->getCatPath($table->catid);
+        $targetStorage = $this->component->getFilesystem()->getFilesystem();
+
+        if($referencePath === false || $targetStorage === '')
+        {
+          $filesystem_success = false;
+        }
+        else
+        {
+          $imageRefId = (int) $old_table->image_ref;
+
+          $query = $db->getQuery(true)
+            ->update($db->quoteName('#__joomgallery_img_ref'))
+            ->set($db->quoteName('path') . ' = :referencePath')
+            ->set($db->quoteName('filesystem') . ' = :targetStorage')
+            ->where($db->quoteName('id') . ' = :imageRefId')
+            ->bind(':referencePath', $referencePath)
+            ->bind(':targetStorage', $targetStorage)
+            ->bind(':imageRefId', $imageRefId, ParameterType::INTEGER);
+
+          $db->setQuery($query);
+          $db->execute();
+
+          // Keep the denormalized filesystem field in all variants consistent.
+          $query = $db->getQuery(true)
+            ->update($db->quoteName('#__joomgallery'))
+            ->set($db->quoteName('filesystem') . ' = :targetStorage')
+            ->where($db->quoteName('image_ref') . ' = :imageRefId')
+            ->bind(':targetStorage', $targetStorage)
+            ->bind(':imageRefId', $imageRefId, ParameterType::INTEGER);
+
+          $db->setQuery($query);
+          $db->execute();
+          $table->filesystem = $targetStorage;
+
+          // Move every associated language variant to the matching translated
+          // category. The shared files themselves are still moved only once.
+          if(Associations::isEnabled() && $table->language !== '*')
+          {
+            $imageAssociations = Associations::getAssociations(
+                'com_joomgallery',
+                '#__joomgallery',
+                'com_joomgallery.image',
+                (int) $table->id,
+                'id',
+                '',
+                ''
+            );
+
+            if($imageAssociations)
+            {
+            $categoryAssociations = Associations::getAssociations(
+                'com_joomgallery',
+                '#__joomgallery_categories',
+                'com_joomgallery.category',
+                (int) $table->catid,
+                'id',
+                '',
+                ''
+            );
+
+              foreach($imageAssociations as $language => $imageAssociation)
+              {
+                if($language === $table->language)
+                {
+                  continue;
+                }
+
+                if(!isset($categoryAssociations[$language]))
+                {
+                  throw new \RuntimeException('No translated destination category is associated for language ' . $language . '.');
+                }
+
+                $associatedImage = $this->getTable();
+
+                if(!$associatedImage->load((int) $imageAssociation->id))
+                {
+                  throw new \RuntimeException('An associated language variant could not be loaded.');
+                }
+
+                $associatedCategoryId = (int) $categoryAssociations[$language]->id;
+
+                if(!$this->getAcl()->checkACL(
+                    'edit',
+                    'image',
+                    (int) $associatedImage->id,
+                    (int) $associatedImage->catid,
+                    true
+                ) || !$this->getAcl()->checkACL('add', 'image', 0, $associatedCategoryId, true))
+                {
+                  throw new \RuntimeException('Not permitted to move an associated language variant.');
+                }
+
+                $associatedImageId = (int) $associatedImage->id;
+
+                $query = $db->getQuery(true)
+                  ->update($db->quoteName('#__joomgallery'))
+                  ->set($db->quoteName('catid') . ' = :categoryId')
+                  ->where($db->quoteName('id') . ' = :imageId')
+                  ->bind(':categoryId', $associatedCategoryId, ParameterType::INTEGER)
+                  ->bind(':imageId', $associatedImageId, ParameterType::INTEGER);
+
+                $db->setQuery($query);
+                $db->execute();
+              }
+            }
+          }
         }
       }
 
@@ -1283,8 +1437,21 @@ class ImageModel extends JoomAdminModel
 
       if($transactionStarted)
       {
+        if($fileManagerForRollback && !$fileManagerForRollback->finalizeSharedImageMove())
+        {
+          $rollbackTransaction();
+          $this->setError(Text::_('COM_JOOMGALLERY_ERROR_SAVE_FILESYSTEM_ERROR'));
+
+          return false;
+        }
+
         $db->transactionCommit();
         $transactionStarted = false;
+
+        if($fileManagerForRollback)
+        {
+          $fileManagerForRollback->commitSharedImageMove();
+        }
       }
     }
     catch(\Throwable $e)
@@ -1788,12 +1955,13 @@ class ImageModel extends JoomAdminModel
           if(!empty($table->image_ref))
           {
             $db = $this->getDatabase();
+            $imageRefId = (int) $table->image_ref;
 
             $query = $db->getQuery(true)
               ->select($db->quoteName('filesystem'))
               ->from($db->quoteName('#__joomgallery_img_ref'))
               ->where($db->quoteName('id') . ' = :imageRefId')
-              ->bind(':imageRefId', (int) $table->image_ref, ParameterType::INTEGER);
+              ->bind(':imageRefId', $imageRefId, ParameterType::INTEGER);
 
             $db->setQuery($query);
             $referenceFilesystem = $db->loadResult();
@@ -1968,12 +2136,13 @@ class ImageModel extends JoomAdminModel
       if(!empty($table->image_ref))
       {
         $db = $this->getDatabase();
+        $imageRefId = (int) $table->image_ref;
 
         $query = $db->getQuery(true)
           ->select($db->quoteName('filesystem'))
           ->from($db->quoteName('#__joomgallery_img_ref'))
           ->where($db->quoteName('id') . ' = :imageRefId')
-          ->bind(':imageRefId', (int) $table->image_ref, ParameterType::INTEGER);
+          ->bind(':imageRefId', $imageRefId, ParameterType::INTEGER);
 
         $db->setQuery($query);
         $referenceFilesystem = $db->loadResult();

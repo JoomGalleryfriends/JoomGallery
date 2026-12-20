@@ -77,6 +77,13 @@ class FileManager implements FileManagerInterface
   public $paths = [];
 
   /**
+   * Pending shared-image move operations which can still be rolled back.
+   *
+   * @var array
+   */
+  protected $pendingSharedMove = [];
+
+  /**
    * Constructor
    *
    * @param   int          $catid       Id of the category for which the filesystem is chosen
@@ -675,10 +682,10 @@ class FileManager implements FileManagerInterface
    */
   public function moveImages($img, $dest, $filename = false, $copy = false, $logfile = 'jerror'): bool
   {
-    // Do not move files belonging to a shared image reference.
+    // Shared image files are stored once and must be moved only once.
     if(!$copy && \is_object($img) && !empty($img->image_ref))
     {
-      return true;
+      return $this->moveSharedImages($img, $dest, $filename, $logfile);
     }
 
     // Switch method
@@ -785,6 +792,218 @@ class FileManager implements FileManagerInterface
     }
 
     return true;
+  }
+
+  /**
+   * Move files belonging to a shared image reference.
+   *
+   * The image reference defines the source filesystem. The FileManager's
+   * current filesystem (created for the destination category) defines the
+   * target filesystem. Successful file operations are tracked and rolled
+   * back if a later image type cannot be moved.
+   *
+   * @param   object       $img       Image record
+   * @param   object|int|string $dest Destination category
+   * @param   string|false $filename Destination filename override
+   * @param   string       $logfile   Log file
+   *
+   * @return  bool
+   *
+   * @since   4.0.0
+   */
+  protected function moveSharedImages($img, $dest, $filename = false, $logfile = 'jerror'): bool
+  {
+    $db         = Factory::getContainer()->get(DatabaseInterface::class);
+    $imageRefId = (int) $img->image_ref;
+    $query      = $db->getQuery(true)
+      ->select($db->quoteName('filesystem'))
+      ->from($db->quoteName('#__joomgallery_img_ref'))
+      ->where($db->quoteName('id') . ' = :imageRefId')
+      ->bind(':imageRefId', $imageRefId, \Joomla\Database\ParameterType::INTEGER);
+    $db->setQuery($query);
+    $sourceFilesystemName = (string) $db->loadResult();
+
+    if($sourceFilesystemName === '')
+    {
+      $this->component->addLog('Unable to move shared image files: source filesystem not found.', 'error', $logfile);
+
+      return false;
+    }
+
+    $targetFilesystemName = $this->component->getFilesystem()->getFilesystem();
+    $sourceFilesystem     = new Filesystem($sourceFilesystemName);
+    $targetFilesystem     = new Filesystem($targetFilesystemName);
+    $sameFilesystem       = $sourceFilesystemName === $targetFilesystemName;
+    $operations           = [];
+
+    try
+    {
+      foreach($this->imagetypes as $imagetype)
+      {
+        $sourcePath = $this->getImgPath($img, $imagetype->typename);
+        $targetDir  = $this->getCatPath($dest, $imagetype->typename);
+
+        if($sourcePath === false || $targetDir === false)
+        {
+          throw new \RuntimeException('Could not resolve source or destination path for image type ' . $imagetype->typename);
+        }
+
+        $targetFilename = $filename ?: basename($sourcePath);
+        $targetPath     = $targetDir . '/' . $targetFilename;
+        $targetFolder   = dirname($targetPath);
+
+        $targetFilesystem->createFolder(basename($targetFolder), dirname($targetFolder));
+
+        // Keep the source intact until the database transaction is ready to commit.
+        if($sameFilesystem)
+        {
+          $sourceFilesystem->move($sourcePath, $targetPath);
+        }
+        else
+        {
+          $targetFilesystem->copy($sourcePath, $targetPath);
+        }
+
+        $operations[] = [
+          'source'        => $sourcePath,
+          'target'        => $targetPath,
+          'same'          => $sameFilesystem,
+          'sourceDeleted' => false,
+        ];
+
+        // Verify that the destination adapter can read the completed file.
+        $targetFilesystem->getFile($targetPath);
+      }
+    }
+    catch(\Throwable $e)
+    {
+      // Include any completed operation in the rollback list.
+      $this->pendingSharedMove = [
+        'sourceFilesystem' => $sourceFilesystem,
+        'targetFilesystem' => $targetFilesystem,
+        'operations'       => $operations,
+      ];
+      $this->rollbackSharedImageMove($logfile);
+
+      $this->component->addDebug('Failed to stage shared image move: ' . $e->getMessage());
+      $this->component->addLog('Failed to stage shared image move: ' . $e->getMessage(), 'error', $logfile);
+      $this->component->addLog(Text::_('COM_JOOMGALLERY_SERVICE_SOME_ERRORS_IMAGEFILE'), 'error', $logfile);
+
+      return false;
+    }
+
+    $this->pendingSharedMove = [
+      'sourceFilesystem' => $sourceFilesystem,
+      'targetFilesystem' => $targetFilesystem,
+      'operations'       => $operations,
+    ];
+
+    return true;
+  }
+
+  /**
+   * Remove the old shared-image files after the database changes have been prepared.
+   * The operation remains rollback-capable until commitSharedImageMove() is called.
+   *
+   * @param   string  $logfile  Log file
+   *
+   * @return  bool
+   */
+  public function finalizeSharedImageMove($logfile = 'jerror'): bool
+  {
+    if(empty($this->pendingSharedMove))
+    {
+      return true;
+    }
+
+    $sourceFilesystem = $this->pendingSharedMove['sourceFilesystem'];
+
+    try
+    {
+      foreach($this->pendingSharedMove['operations'] as $index => $operation)
+      {
+        if(!$operation['same'])
+        {
+          $sourceFilesystem->delete($operation['source']);
+          $this->pendingSharedMove['operations'][$index]['sourceDeleted'] = true;
+        }
+      }
+    }
+    catch(\Throwable $e)
+    {
+      $this->component->addLog('Could not remove source files after shared image move: ' . $e->getMessage(), 'error', $logfile);
+      $this->rollbackSharedImageMove($logfile);
+
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Roll back a staged or finalized shared-image move.
+   *
+   * @param   string  $logfile  Log file
+   *
+   * @return  bool
+   */
+  public function rollbackSharedImageMove($logfile = 'jerror'): bool
+  {
+    if(empty($this->pendingSharedMove))
+    {
+      return true;
+    }
+
+    $sourceFilesystem = $this->pendingSharedMove['sourceFilesystem'];
+    $targetFilesystem = $this->pendingSharedMove['targetFilesystem'];
+    $remaining        = [];
+
+    foreach(array_reverse($this->pendingSharedMove['operations']) as $operation)
+    {
+      try
+      {
+        if($operation['same'])
+        {
+          $sourceFilesystem->move($operation['target'], $operation['source']);
+        }
+        else
+        {
+          if($operation['sourceDeleted'])
+          {
+            $sourceFilesystem->copy($operation['target'], $operation['source']);
+          }
+
+          $targetFilesystem->delete($operation['target']);
+        }
+      }
+      catch(\Throwable $e)
+      {
+        $remaining[] = $operation;
+        $this->component->addLog('Rollback failed for shared image file ' . basename($operation['source']) . ': ' . $e->getMessage(), 'critical', $logfile);
+      }
+    }
+
+    if($remaining)
+    {
+      // Keep failed rollback operations available for a subsequent retry.
+      $this->pendingSharedMove['operations'] = array_reverse($remaining);
+
+      return false;
+    }
+
+    $this->pendingSharedMove = [];
+
+    return true;
+  }
+
+  /**
+   * Mark a shared-image move as committed and discard its rollback information.
+   *
+   * @return void
+   */
+  public function commitSharedImageMove(): void
+  {
+    $this->pendingSharedMove = [];
   }
 
   /**
