@@ -17,10 +17,13 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Service\FileManager;
 use Joomgallery\Component\Joomgallery\Administrator\Extension\ServiceTrait;
 use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
 use Joomgallery\Component\Joomgallery\Administrator\Service\FileManager\FileManagerInterface;
+use Joomgallery\Component\Joomgallery\Administrator\Service\Filesystem\Filesystem;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Component\Media\Administrator\Exception\FileExistsException;
 use Joomla\Component\Media\Administrator\Exception\FileNotFoundException;
 use Joomla\Component\Media\Administrator\Exception\InvalidPathException;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Filesystem\Path;
 
 /**
@@ -72,6 +75,13 @@ class FileManager implements FileManagerInterface
    * @var string
    */
   public $paths = [];
+
+  /**
+   * Pending shared-image move operations which can still be rolled back.
+   *
+   * @var array
+   */
+  protected $pendingSharedMove = [];
 
   /**
    * Constructor
@@ -129,7 +139,7 @@ class FileManager implements FileManagerInterface
    *
    * @since   4.0.0
    */
-  public function createImages($source, $filename, $cat = 2, $processing = true, $local_source = true, $skip = [], $logfile = 'jerror'): bool
+  public function createImages($source, $filename, $cat = 2, $processing = true, $local_source = true, $skip = [], $logfile = 'jerror', $image = 0): bool
   {
     if(!$filename)
     {
@@ -327,7 +337,7 @@ class FileManager implements FileManagerInterface
       }
 
       // Path to save image
-      $file = $this->getImgPath(0, $imagetype->typename, $cat, $filename, false);
+      $file = $this->getImgPath($image, $imagetype->typename, $cat, $filename, false);
 
       // Create folders if not existent
       $folder = \dirname($file);
@@ -482,6 +492,53 @@ class FileManager implements FileManagerInterface
    */
   public function deleteImages($img, $logfile = 'jerror'): bool
   {
+    $imageRefId          = 0;
+    $referenceFilesystem = null;
+
+    // Keep shared image files while other images reference them.
+    if(\is_object($img) && !empty($img->image_ref))
+    {
+      $db         = Factory::getContainer()->get(DatabaseInterface::class);
+      $imageRefId = (int) $img->image_ref;
+
+      $query = $db->getQuery(true)
+        ->select('COUNT(*)')
+        ->from($db->quoteName('#__joomgallery'))
+        ->where($db->quoteName('image_ref') . ' = :imageRefId')
+        ->bind(':imageRefId', $imageRefId, \Joomla\Database\ParameterType::INTEGER);
+
+      $db->setQuery($query);
+
+      // More than one image record still uses this reference.
+      if((int) $db->loadResult() > 1)
+      {
+        return true;
+      }
+
+      // Load the filesystem of the shared image reference.
+      $query = $db->getQuery(true)
+        ->select($db->quoteName('filesystem'))
+        ->from($db->quoteName('#__joomgallery_img_ref'))
+        ->where($db->quoteName('id') . ' = :imageRefId')
+        ->bind(':imageRefId', $imageRefId, \Joomla\Database\ParameterType::INTEGER);
+
+      $db->setQuery($query);
+      $referenceFilesystemName = $db->loadResult();
+
+      if(empty($referenceFilesystemName))
+      {
+        $this->component->addLog(
+            'Unable to delete shared image files: filesystem reference not found.',
+            'error',
+            $logfile
+        );
+
+        return false;
+      }
+
+      $referenceFilesystem = new Filesystem($referenceFilesystemName);
+    }
+
     // Loop through all imagetypes
     $error = false;
 
@@ -493,7 +550,7 @@ class FileManager implements FileManagerInterface
       // Delete imagetype
       try
       {
-        $this->component->getFilesystem()->delete($file);
+        ($referenceFilesystem ?? $this->component->getFilesystem())->delete($file);
       }
       catch (FileNotFoundException $e)
       {
@@ -526,6 +583,31 @@ class FileManager implements FileManagerInterface
       $this->component->addLog(Text::_('COM_JOOMGALLERY_SERVICE_SOME_ERRORS_IMAGEFILE'), 'error', $logfile);
 
       return false;
+    }
+
+    // Remove the reference only after all image files were processed.
+    if($imageRefId > 0)
+    {
+      try
+      {
+        $query = $db->getQuery(true)
+          ->delete($db->quoteName('#__joomgallery_img_ref'))
+          ->where($db->quoteName('id') . ' = :imageRefId')
+          ->bind(':imageRefId', $imageRefId, \Joomla\Database\ParameterType::INTEGER);
+
+        $db->setQuery($query);
+        $db->execute();
+      }
+      catch(\Throwable $exception)
+      {
+        $this->component->addLog(
+            'Unable to delete image reference: ' . $exception->getMessage(),
+            'error',
+            $logfile
+        );
+
+        return false;
+      }
     }
 
     return true;
@@ -600,6 +682,12 @@ class FileManager implements FileManagerInterface
    */
   public function moveImages($img, $dest, $filename = false, $copy = false, $logfile = 'jerror'): bool
   {
+    // Shared image files are stored once and must be moved only once.
+    if(!$copy && \is_object($img) && !empty($img->image_ref))
+    {
+      return $this->moveSharedImages($img, $dest, $filename, $logfile);
+    }
+
     // Switch method
     $method = 'MOVE';
 
@@ -707,6 +795,218 @@ class FileManager implements FileManagerInterface
   }
 
   /**
+   * Move files belonging to a shared image reference.
+   *
+   * The image reference defines the source filesystem. The FileManager's
+   * current filesystem (created for the destination category) defines the
+   * target filesystem. Successful file operations are tracked and rolled
+   * back if a later image type cannot be moved.
+   *
+   * @param   object       $img       Image record
+   * @param   object|int|string $dest Destination category
+   * @param   string|false $filename Destination filename override
+   * @param   string       $logfile   Log file
+   *
+   * @return  bool
+   *
+   * @since   4.0.0
+   */
+  protected function moveSharedImages($img, $dest, $filename = false, $logfile = 'jerror'): bool
+  {
+    $db         = Factory::getContainer()->get(DatabaseInterface::class);
+    $imageRefId = (int) $img->image_ref;
+    $query      = $db->getQuery(true)
+      ->select($db->quoteName('filesystem'))
+      ->from($db->quoteName('#__joomgallery_img_ref'))
+      ->where($db->quoteName('id') . ' = :imageRefId')
+      ->bind(':imageRefId', $imageRefId, \Joomla\Database\ParameterType::INTEGER);
+    $db->setQuery($query);
+    $sourceFilesystemName = (string) $db->loadResult();
+
+    if($sourceFilesystemName === '')
+    {
+      $this->component->addLog('Unable to move shared image files: source filesystem not found.', 'error', $logfile);
+
+      return false;
+    }
+
+    $targetFilesystemName = $this->component->getFilesystem()->getFilesystem();
+    $sourceFilesystem     = new Filesystem($sourceFilesystemName);
+    $targetFilesystem     = new Filesystem($targetFilesystemName);
+    $sameFilesystem       = $sourceFilesystemName === $targetFilesystemName;
+    $operations           = [];
+
+    try
+    {
+      foreach($this->imagetypes as $imagetype)
+      {
+        $sourcePath = $this->getImgPath($img, $imagetype->typename);
+        $targetDir  = $this->getCatPath($dest, $imagetype->typename);
+
+        if($sourcePath === false || $targetDir === false)
+        {
+          throw new \RuntimeException('Could not resolve source or destination path for image type ' . $imagetype->typename);
+        }
+
+        $targetFilename = $filename ?: basename($sourcePath);
+        $targetPath     = $targetDir . '/' . $targetFilename;
+        $targetFolder   = \dirname($targetPath);
+
+        $targetFilesystem->createFolder(basename($targetFolder), \dirname($targetFolder));
+
+        // Keep the source intact until the database transaction is ready to commit.
+        if($sameFilesystem)
+        {
+          $sourceFilesystem->move($sourcePath, $targetPath);
+        }
+        else
+        {
+          $targetFilesystem->copy($sourcePath, $targetPath);
+        }
+
+        $operations[] = [
+          'source'        => $sourcePath,
+          'target'        => $targetPath,
+          'same'          => $sameFilesystem,
+          'sourceDeleted' => false,
+        ];
+
+        // Verify that the destination adapter can read the completed file.
+        $targetFilesystem->getFile($targetPath);
+      }
+    }
+    catch(\Throwable $e)
+    {
+      // Include any completed operation in the rollback list.
+      $this->pendingSharedMove = [
+        'sourceFilesystem' => $sourceFilesystem,
+        'targetFilesystem' => $targetFilesystem,
+        'operations'       => $operations,
+      ];
+      $this->rollbackSharedImageMove($logfile);
+
+      $this->component->addDebug('Failed to stage shared image move: ' . $e->getMessage());
+      $this->component->addLog('Failed to stage shared image move: ' . $e->getMessage(), 'error', $logfile);
+      $this->component->addLog(Text::_('COM_JOOMGALLERY_SERVICE_SOME_ERRORS_IMAGEFILE'), 'error', $logfile);
+
+      return false;
+    }
+
+    $this->pendingSharedMove = [
+      'sourceFilesystem' => $sourceFilesystem,
+      'targetFilesystem' => $targetFilesystem,
+      'operations'       => $operations,
+    ];
+
+    return true;
+  }
+
+  /**
+   * Remove the old shared-image files after the database changes have been prepared.
+   * The operation remains rollback-capable until commitSharedImageMove() is called.
+   *
+   * @param   string  $logfile  Log file
+   *
+   * @return  bool
+   */
+  public function finalizeSharedImageMove($logfile = 'jerror'): bool
+  {
+    if(empty($this->pendingSharedMove))
+    {
+      return true;
+    }
+
+    $sourceFilesystem = $this->pendingSharedMove['sourceFilesystem'];
+
+    try
+    {
+      foreach($this->pendingSharedMove['operations'] as $index => $operation)
+      {
+        if(!$operation['same'])
+        {
+          $sourceFilesystem->delete($operation['source']);
+          $this->pendingSharedMove['operations'][$index]['sourceDeleted'] = true;
+        }
+      }
+    }
+    catch(\Throwable $e)
+    {
+      $this->component->addLog('Could not remove source files after shared image move: ' . $e->getMessage(), 'error', $logfile);
+      $this->rollbackSharedImageMove($logfile);
+
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * Roll back a staged or finalized shared-image move.
+   *
+   * @param   string  $logfile  Log file
+   *
+   * @return  bool
+   */
+  public function rollbackSharedImageMove($logfile = 'jerror'): bool
+  {
+    if(empty($this->pendingSharedMove))
+    {
+      return true;
+    }
+
+    $sourceFilesystem = $this->pendingSharedMove['sourceFilesystem'];
+    $targetFilesystem = $this->pendingSharedMove['targetFilesystem'];
+    $remaining        = [];
+
+    foreach(array_reverse($this->pendingSharedMove['operations']) as $operation)
+    {
+      try
+      {
+        if($operation['same'])
+        {
+          $sourceFilesystem->move($operation['target'], $operation['source']);
+        }
+        else
+        {
+          if($operation['sourceDeleted'])
+          {
+            $sourceFilesystem->copy($operation['target'], $operation['source']);
+          }
+
+          $targetFilesystem->delete($operation['target']);
+        }
+      }
+      catch(\Throwable $e)
+      {
+        $remaining[] = $operation;
+        $this->component->addLog('Rollback failed for shared image file ' . basename($operation['source']) . ': ' . $e->getMessage(), 'critical', $logfile);
+      }
+    }
+
+    if($remaining)
+    {
+      // Keep failed rollback operations available for a subsequent retry.
+      $this->pendingSharedMove['operations'] = array_reverse($remaining);
+
+      return false;
+    }
+
+    $this->pendingSharedMove = [];
+
+    return true;
+  }
+
+  /**
+   * Mark a shared-image move as committed and discard its rollback information.
+   *
+   * @return void
+   */
+  public function commitSharedImageMove(): void
+  {
+    $this->pendingSharedMove = [];
+  }
+
+  /**
    * Copy image files from one category to another
    *
    * @param   object|int|string    $img        Image object, image ID or image alias
@@ -736,6 +1036,12 @@ class FileManager implements FileManagerInterface
    */
   public function renameImages($img, $filename, $logfile = 'jerror'): bool
   {
+    // Do not rename files belonging to a shared image reference.
+    if(\is_object($img) && !empty($img->image_ref))
+    {
+      return true;
+    }
+
     // Loop through all imagetypes
     $error = false;
 
@@ -791,66 +1097,76 @@ class FileManager implements FileManagerInterface
     return true;
   }
 
+
   /**
    * Creation of a category
    *
-   * @param   string              $foldername   Name of the folder to be created
-   * @param   object|int|string   $parent       Object, ID or alias of the parent category (default: 1)
-   * @param   string              $logfile      Name of the logfile to use
+   * @param   string              $foldername      Name of the folder to be created
+   * @param   object|int|string   $parent          Parent category (default: 1)
+   * @param   string              $logfile         Name of the logfile to use
+   * @param   array|null          $createdFolders  Newly created folder paths
    *
    * @return  bool                True on success, false otherwise
    *
    * @since   4.0.0
    */
-  public function createCategory($foldername, $parent = 1, $logfile = 'jerror'): bool
-  {
-    // Loop through all imagetypes
+  public function createCategory(
+      $foldername,
+      $parent = 1,
+      $logfile = 'jerror',
+      ?array &$createdFolders = null
+  ): bool {
     $error       = false;
     $catsCreated = 0;
 
     foreach($this->imagetypes as $key => $imagetype)
     {
-      // Category path
       $path = $this->getCatPath(0, $imagetype->typename, $parent, $foldername, false);
 
-      // Create folders if not existent
       try
       {
-        $res = $this->component->getFilesystem()->createFolder(basename($path), \dirname($path));
+        $res = $this->component->getFilesystem()->createFolder(
+            basename($path),
+            \dirname($path),
+            false
+        );
+
+        if(!$res)
+        {
+            throw new \RuntimeException('Could not create category folder: ' . $path);
+        }
+
+        if($createdFolders !== null)
+        {
+          $createdFolders[] = $path;
+        }
+
+        $catsCreated++;
       }
-      catch(\FileExistsException $e)
+      catch(FileExistsException $e)
       {
-        // Category already exists. Do nothing.
+        // Category folder already exists. Do nothing.
       }
       catch(\Exception $e)
       {
-        // Debug info
         if(strpos(strtolower($e->getMessage()), 'file exists') !== false)
         {
-          // Category already exists. Do nothing.
+          // Category folder already exists. Do nothing.
         }
         else
         {
-          $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_CREATE_CATEGORY', $foldername));
-          $this->component->addLog(Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_CREATE_CATEGORY', $foldername), 'error', $logfile);
+        $this->component->addDebug(
+            Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_CREATE_CATEGORY', $foldername)
+        );
+        $this->component->addLog(
+            Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_CREATE_CATEGORY', $foldername),
+            'error',
+            $logfile
+        );
+
           $error = true;
         }
-
-        continue;
       }
-
-      if(!$res)
-      {
-        // Debug info
-        $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_CREATE_CATEGORY', $foldername));
-        $this->component->addLog(Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_CREATE_CATEGORY', $foldername), 'error', $logfile);
-        $error = true;
-
-        continue;
-      }
-
-      // Count up the # of created categories
-      $catsCreated = $catsCreated + 1;
     }
 
     if($error)
@@ -861,14 +1177,16 @@ class FileManager implements FileManagerInterface
       return false;
     }
 
-    if($catsCreated > 0)
+    if($catsCreated > 0 && $createdFolders === null)
     {
-      // Debug info
-      $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_SUCCESS_CREATE_CATEGORY', $foldername));
+    $this->component->addDebug(
+        Text::sprintf('COM_JOOMGALLERY_SERVICE_SUCCESS_CREATE_CATEGORY', $foldername)
+    );
     }
 
     return true;
   }
+
 
   /**
    * Deletion of a category
@@ -1182,6 +1500,73 @@ class FileManager implements FileManagerInterface
   }
 
   /**
+   * Update shared image reference paths after a category rename.
+   *
+   * @param   string   $oldPath   The previous category path
+   * @param   string   $newPath   The new category path
+   *
+   * @return  bool     True on success, false otherwise
+   *
+   * @since   4.0.0
+   */
+  public function updateImageReferencePaths($oldPath, $newPath): bool
+  {
+    // Normalize paths for comparison.
+    $oldPath = trim(str_replace('\\', '/', $oldPath), '/');
+    $newPath = trim(str_replace('\\', '/', $newPath), '/');
+
+    if($oldPath === '' || $newPath === '')
+    {
+      return false;
+    }
+
+    $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+    // Get the filesystem selected for the current category.
+    $filesystem = $this->component->getFilesystem()->getFilesystem();
+
+    // Get shared image references from this filesystem only.
+    $query = $db->getQuery(true)
+    ->select(
+        [
+          $db->quoteName('id'),
+          $db->quoteName('path'),
+        ]
+    )
+      ->from($db->quoteName('#__joomgallery_img_ref'))
+      ->where($db->quoteName('filesystem') . ' = :filesystem')
+      ->bind(':filesystem', $filesystem, \Joomla\Database\ParameterType::STRING);
+
+    $db->setQuery($query);
+    $references = $db->loadObjectList();
+
+    foreach($references as $reference)
+    {
+      $path = trim(str_replace('\\', '/', $reference->path), '/');
+
+      // Match only the renamed category and its subdirectories.
+      if($path !== $oldPath && strpos($path, $oldPath . '/') !== 0)
+      {
+        continue;
+      }
+
+      $updatedPath = $newPath . substr($path, \strlen($oldPath));
+
+      $query = $db->getQuery(true)
+        ->update($db->quoteName('#__joomgallery_img_ref'))
+        ->set($db->quoteName('path') . ' = :newPath')
+        ->where($db->quoteName('id') . ' = :referenceId')
+        ->bind(':newPath', $updatedPath, \Joomla\Database\ParameterType::STRING)
+        ->bind(':referenceId', $reference->id, \Joomla\Database\ParameterType::INTEGER);
+
+      $db->setQuery($query);
+      $db->execute();
+    }
+
+    return true;
+  }
+
+  /**
    * Copy category with all images from one parent category to another
    *
    * @param   object|int|string   $cat          Object, ID or alias of the category to be copied
@@ -1263,8 +1648,43 @@ class FileManager implements FileManagerInterface
       }
     }
 
-    // Get corresponding category path
-    $catpath = $this->getCatPath($catid);
+    // Get corresponding category path or shared image reference path.
+    $imageRefId = \is_object($img) && !empty($img->image_ref)
+      ? (int) $img->image_ref
+      : 0;
+
+    if($imageRefId > 0)
+    {
+      $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+      $query = $db->getQuery(true)
+        ->select(
+            [
+              $db->quoteName('path'),
+              $db->quoteName('filename'),
+            ]
+        )
+        ->from($db->quoteName('#__joomgallery_img_ref'))
+        ->where($db->quoteName('id') . ' = :imageRefId')
+        ->bind(':imageRefId', $imageRefId, \Joomla\Database\ParameterType::INTEGER);
+
+      $db->setQuery($query);
+      $imageRef = $db->loadObject();
+
+      if($imageRef)
+      {
+        $catpath  = $imageRef->path;
+        $filename = $imageRef->filename;
+      }
+      else
+      {
+        $catpath = $this->getCatPath($catid);
+      }
+    }
+    else
+    {
+      $catpath = $this->getCatPath($catid);
+    }
 
     if($catpath === false)
     {
