@@ -761,7 +761,7 @@ class ImageModel extends JoomAdminModel
         // associations; doing this here prevents files being moved first.
         if($this->associationsContext && Associations::isEnabled()
           && ($data['language'] ?? $table->language) === '*'
-          && array_key_exists('associations', $data)
+          && \array_key_exists('associations', $data)
           && !empty($data['associations']))
         {
           $message = Text::_('COM_JOOMGALLERY_ERROR_ALL_LANGUAGE_ASSOCIATED');
@@ -1426,7 +1426,7 @@ class ImageModel extends JoomAdminModel
           $data['associations'] = $preparedAssociations;
         }
 
-        if(\array_key_exists('associations', $data)
+        if(\\array_key_exists('associations', $data)
           && !$this->createAssociations($table, $data['associations'], $transactionStarted))
         {
           $rollbackTransaction();

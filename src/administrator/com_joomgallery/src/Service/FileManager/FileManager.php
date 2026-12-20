@@ -850,9 +850,9 @@ class FileManager implements FileManagerInterface
 
         $targetFilename = $filename ?: basename($sourcePath);
         $targetPath     = $targetDir . '/' . $targetFilename;
-        $targetFolder   = dirname($targetPath);
+        $targetFolder   = \dirname($targetPath);
 
-        $targetFilesystem->createFolder(basename($targetFolder), dirname($targetFolder));
+        $targetFilesystem->createFolder(basename($targetFolder), \dirname($targetFolder));
 
         // Keep the source intact until the database transaction is ready to commit.
         if($sameFilesystem)
