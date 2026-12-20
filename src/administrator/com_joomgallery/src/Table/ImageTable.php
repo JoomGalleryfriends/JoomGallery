@@ -280,11 +280,11 @@ class ImageTable extends Table implements VersionableTableInterface
     }
 
     // Support for tags
-    if (array_key_exists('tags', $array)) {
+    if (\array_key_exists('tags', $array)) {
         $this->tags = $array['tags'];
 
         // Ensure tags are always stored as an array
-        if (!is_array($this->tags)) {
+        if (\!is_array($this->tags)) {
             $this->tags = empty($this->tags)
                 ? []
                 : explode(',', (string) $this->tags);
