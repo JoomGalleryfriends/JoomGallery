@@ -280,9 +280,19 @@ class ImageTable extends Table implements VersionableTableInterface
     }
 
     // Support for tags
-    if(!isset($this->tags))
-    {
-      $this->tags = [];
+    if (array_key_exists('tags', $array)) {
+        $this->tags = $array['tags'];
+
+        // Ensure tags are always stored as an array
+        if (!is_array($this->tags)) {
+            $this->tags = empty($this->tags)
+                ? []
+                : explode(',', (string) $this->tags);
+        }
+    }
+
+    if (!isset($this->tags)) {
+        $this->tags = [];
     }
 
     return parent::bind($array, $ignore);
@@ -314,7 +324,7 @@ class ImageTable extends Table implements VersionableTableInterface
     if($success)
     {
       // Record successfully stored
-       // Store Tags
+      // Store Tags
       $com_obj    = Factory::getApplication()->bootComponent('com_joomgallery');
       $tags_model = $com_obj->getMVCFactory()->createModel('Tags', 'administrator');
 
@@ -324,16 +334,28 @@ class ImageTable extends Table implements VersionableTableInterface
       if($this->tags === false)
       {
         $this->setError('Tags Model reports ' . $tags_model->getError());
-        $this->getComponent()->addLog('Tags Model reports ', 'error', 'jerror');
+        $this->getComponent()->addLog(
+          'Tags Model reports ' . $tags_model->getError(),
+          'error',
+          'jerror'
+        );
+
         $success = false;
       }
-
-      // Update tags mapping
-      if(!$tags_model->updateMapping($this->tags, $this->id))
+      else
       {
-        $this->setError('Tags Model reports ' . $tags_model->getError());
-        $this->getComponent()->addLog('Tags Model reports ', 'error', 'jerror');
-        $success = false;
+        // Update tags mapping
+        if(!$tags_model->updateMapping($this->tags, $this->id))
+        {
+          $this->setError('Tags Model reports ' . $tags_model->getError());
+          $this->getComponent()->addLog(
+            'Tags Model reports ' . $tags_model->getError(),
+            'error',
+            'jerror'
+          );
+
+          $success = false;
+        }
       }
     }
 
