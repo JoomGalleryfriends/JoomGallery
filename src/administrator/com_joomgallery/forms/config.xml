@@ -244,6 +244,7 @@
              description="COM_JOOMGALLERY_CONFIG_IMAGEPROCESSOR_LONG" >
         <option value="gd">COM_JOOMGALLERY_CONFIG_GDLIB</option>
         <option value="im">COM_JOOMGALLERY_CONFIG_IMAGEMAGICK</option>
+        <option value="imk">COM_JOOMGALLERY_CONFIG_IMAGICK</option>
       </field>
 
       <field name="jg_fastgd2creation"
