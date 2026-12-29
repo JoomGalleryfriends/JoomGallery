@@ -13,8 +13,8 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Service\IMGtools;
 // No direct access
 \defined('_JEXEC') || die;
 
-use \Joomla\CMS\Language\Text;
-use \Joomla\Filesystem\Path;
+use Joomla\CMS\Language\Text;
+use Joomla\Filesystem\Path;
 
 /**
  * Image processing with the PHP extension "imagick".
@@ -552,27 +552,27 @@ class IMKtools extends IMtools
     {
       case \Imagick::ORIENTATION_TOPRIGHT:
         $frame->flopImage();
-        break;
+          break;
       case \Imagick::ORIENTATION_BOTTOMRIGHT:
         $frame->rotateImage($bg, 180);
-        break;
+          break;
       case \Imagick::ORIENTATION_BOTTOMLEFT:
         $frame->flipImage();
-        break;
+          break;
       case \Imagick::ORIENTATION_LEFTTOP:
         $frame->transposeImage();
-        break;
+          break;
       case \Imagick::ORIENTATION_RIGHTTOP:
         $frame->rotateImage($bg, 90);
-        break;
+          break;
       case \Imagick::ORIENTATION_RIGHTBOTTOM:
         $frame->transverseImage();
-        break;
+          break;
       case \Imagick::ORIENTATION_LEFTBOTTOM:
         $frame->rotateImage($bg, 270);
-        break;
+          break;
       default:
-        return;
+          return;
     }
 
     $frame->setImageOrientation(\Imagick::ORIENTATION_TOPLEFT);
