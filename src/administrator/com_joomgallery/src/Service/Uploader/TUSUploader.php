@@ -19,9 +19,6 @@ use Joomgallery\Component\Joomgallery\Administrator\Service\Uploader\UploaderInt
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 
-use Joomla\Filesystem\File as JFile;
-use Joomla\Filesystem\Path as JPath;
-
 /**
  * Uploader helper class (TUS Upload)
  *
@@ -33,6 +30,8 @@ class TUSUploader extends BaseUploader implements UploaderInterface
   protected $src_size;
   protected $src_tmp;
   protected $src_file;
+
+  private array $uploadMetadata = [];
 
   /**
    * Constructor
@@ -66,34 +65,17 @@ class TUSUploader extends BaseUploader implements UploaderInterface
   {
     $user = Factory::getUser();
 
-    // Load tus upload
-    $uuid = $data['uuid'];
-    $this->component->getTusServer()->loadUpload($uuid);
+    if(isset($this->src_file))
+    {
+      throw new \LogicException('The previous staged upload has not been cleaned up');
+    }
 
     $server = $this->component->getTusServer();
-
-    if((int)$server->getMetaDataValue('catid') !== (int)($data['catid'] ?? 0)
-      || (int)$server->getMetaDataValue('imageid') !== (int)($data['id'] ?? 0))
-    {
-      throw new \RuntimeException('Upload target does not match the submitted image', 403);
-    }
-    $actualSize = filesize($server->getDirectory() . $uuid);
-
-    if(!$server->getMetaDataValue('isfinal')
-      || $actualSize !== (int)$server->getMetaDataValue('size')
-      || $actualSize !== (int)$server->getMetaDataValue('offset'))
-    {
-      throw new \RuntimeException('Upload is incomplete', 400);
-    }
-
-    // Check for upload errors
-    $isfinal = $this->component->getTusServer()->getMetaDataValue('isfinal');
-    $offset  = $this->component->getTusServer()->getMetaDataValue('ofset');
-
-    if(!$isfinal || $offset)
-    {
-      $data['error'] = 2;
-    }
+    $uuid   = $data['uuid'];
+    $server->loadUpload($uuid);
+    $catid   = (int) ($data['catid'] ?? 0);
+    $imageid = (int) ($data['id'] ?? 0);
+    $source  = $server->getCompletedUploadPath($catid, $imageid);
 
     // Check for upload error codes
     if(\array_key_exists('error', $data) && $data['error'] > 0)
@@ -126,35 +108,52 @@ class TUSUploader extends BaseUploader implements UploaderInterface
       return false;
     }
 
-    $this->src_name = $this->component->getTusServer()->getMetaDataValue('name');
-    $this->src_size = $this->component->getTusServer()->getMetaDataValue('size');
-    $this->src_tmp  = JPath::clean($this->component->getTusServer()->getDirectory()) . $uuid;
+    $this->src_name = (string) $server->getMetaDataValue('name');
+    $this->src_size = (int) $server->getMetaDataValue('size');
+    $this->src_tmp  = $source;
 
-    // Perform the parent method
-    // - check tag and size
-    // - create filename
-    // - trigger onJoomBeforeUpload
-    if(!parent::retrieveImage($data, $filename))
+    $this->component->createFilesystem();
+    $extension = strtolower($this->component->getFilesystem()->getExt($this->src_name));
+    $image     = @getimagesize($source);
+    $type      = $image[2] ?? 0;
+
+    // Check the file signature and preserve recognized aliases for the detected type.
+    $extensions = match($type)
     {
-      return false;
-    }
+      IMAGETYPE_JPEG => ['jpg', 'jpeg', 'jpe'],
+      IMAGETYPE_TIFF_II, IMAGETYPE_TIFF_MM => ['tif', 'tiff'],
+      IMAGETYPE_JPC => ['jpc', 'j2k', 'j2c'],
+      0 => [],
+      default => [image_type_to_extension($type, false)],
+    };
 
-    // Upload file to temp file
-    $this->src_file = $this->getStagedImagePath();
-
-    if(!JFile::move($this->src_tmp, $this->src_file))
+    if(!\in_array($extension, $extensions, true))
     {
-      $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_MOVING_FILE', $this->src_file));
-      $this->component->addLog(Text::sprintf('COM_JOOMGALLERY_SERVICE_ERROR_MOVING_FILE', $this->src_file), 'error', 'jerror');
-      $this->rollback();
+      $message = Text::_('COM_JOOMGALLERY_ERROR_INVALID_IMAGEFILE');
+      $this->component->addDebug($message);
+      $this->component->addLog($message, 'error', 'jerror');
       $this->error = true;
 
       return false;
     }
 
-    // Set permissions of uploaded file
-    JPath::setPermissions($this->src_file, '0644', null);
-    $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_UPLOAD_COMPLETE', filesize($this->src_file) / 1000));
+    // Keep display metadata in memory because the server retires the sidecar on handoff.
+    $metadata = [
+      'title'       => $server->getMetaDataValue('jtitle'),
+      'description' => $server->getMetaDataValue('jdescription'),
+      'author'      => $server->getMetaDataValue('jauthor'),
+    ];
+
+    // Keep the configured format and size checks, filename generation and upload event.
+    if(!parent::retrieveImage($data, $filename))
+    {
+      return false;
+    }
+
+    $this->src_file       = $server->stageCompletedUpload($uuid, $catid, $imageid, $extension);
+    $this->uploadMetadata = $metadata;
+    $this->src_tmp        = null;
+    $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_UPLOAD_COMPLETE', $this->src_size / 1000));
 
     return true;
   }
@@ -177,38 +176,52 @@ class TUSUploader extends BaseUploader implements UploaderInterface
       $data['date'] = date('Y-m-d H:i:s');
     }
 
-    // Get tus metadata
-    if(isset($data['uuid']) && !empty($data['uuid']))
+    foreach($this->uploadMetadata as $field => $value)
     {
-      // Load tus upload
-      $uuid = $data['uuid'];
-      $this->component->getTusServer()->loadUpload($uuid);
-
-      // Override title with tus metadata
-      if($title = $this->component->getTusServer()->getMetaDataValue('jtitle'))
+      if($value)
       {
-        $data['title'] = $title;
-        $data['alias'] = $data['title'];
-      }
+        $data[$field] = $value;
 
-      // Override description with tus metadata
-      if($desc = $this->component->getTusServer()->getMetaDataValue('jdescription'))
-      {
-        $data['description'] = $desc;
-      }
-
-      // Override author with tus metadata
-      if($author = $this->component->getTusServer()->getMetaDataValue('jauthor'))
-      {
-        $data['author'] = $author;
+        if($field === 'title')
+        {
+          $data['alias'] = $value;
+        }
       }
     }
 
-    // Delete info file
-    JFile::delete($this->src_tmp . '.info');
-
     // Override form data with image metadata
     return parent::overrideData($data);
+  }
+
+  /**
+   * Remove only the processing file handed off to this uploader and its empty directory.
+   *
+   * @since  4.5.0
+   */
+  public function deleteTmp(): bool
+  {
+    if(!isset($this->src_file))
+    {
+      return true;
+    }
+
+    $file      = $this->src_file;
+    $directory = \dirname($file);
+
+    if((is_file($file) || is_link($file)) && !@unlink($file))
+    {
+      return false;
+    }
+
+    if(is_dir($directory) && !@rmdir($directory))
+    {
+      return false;
+    }
+
+    $this->src_file       = null;
+    $this->uploadMetadata = [];
+
+    return true;
   }
 
   /**
