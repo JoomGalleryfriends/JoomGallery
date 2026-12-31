@@ -124,6 +124,16 @@ abstract class Uploader implements UploaderInterface
   }
 
   /**
+   * Use a server-generated processing name while retaining the client name as metadata.
+   */
+  protected function getStagedImagePath(): string
+  {
+    $extension = $this->component->getFilesystem()->getExt($this->src_name);
+
+    return \dirname($this->src_tmp) . DIRECTORY_SEPARATOR . 'jg_' . bin2hex(random_bytes(16)) . '.' . $extension;
+  }
+
+  /**
    * Base method to retrieve an uploaded image. Step 1.
    * Method has to be extended! Do not use it in this way!
    *

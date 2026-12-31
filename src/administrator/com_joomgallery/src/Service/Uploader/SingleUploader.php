@@ -125,7 +125,7 @@ class SingleUploader extends BaseUploader implements UploaderInterface
     }
 
     // Upload file to temp file
-    $this->src_file = JPath::clean(\dirname($this->src_tmp) . \DIRECTORY_SEPARATOR . $this->src_name);
+    $this->src_file = $this->getStagedImagePath();
     $return         = JFile::upload($this->src_tmp, $this->src_file);
 
     if(!$return)
