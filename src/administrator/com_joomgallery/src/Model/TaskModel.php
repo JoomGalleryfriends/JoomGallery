@@ -19,6 +19,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\Component\Scheduler\Administrator\Helper\SchedulerHelper;
 use Joomla\Component\Scheduler\Administrator\Task\TaskOption;
+use Joomla\Database\ParameterType;
 use Joomla\Registry\Registry;
 
 /*
@@ -174,6 +175,84 @@ class TaskModel extends JoomAdminModel
     $item->task      = $scheduler_model->getItem($item->taskid);
 
     return $item;
+  }
+
+  /**
+   * Queue an authorized recreation batch unless matching work is already pending.
+   *
+   * @param   array   $data      Scheduler task data prepared by the image controller.
+   * @param   int[]   $imageIds  Validated IDs the operator may edit.
+   * @param   string  $variant   Registered image type to recreate.
+   *
+   * @return  bool  True if the complete batch was stored.
+   *
+   * @since   4.5.0
+   */
+  public function queueImageRecreation(array $data, array $imageIds, string $variant): bool
+  {
+    $db          = $this->getDatabase();
+    $taskType    = 'joomgalleryTask.recreateImage';
+    $transaction = false;
+
+    try
+    {
+      $db->transactionStart(true);
+      $transaction = true;
+
+      // Serialize submissions across enabled scheduler definitions of this task type.
+      $query   = $db->createQuery()
+        ->select($db->quoteName('id'))
+        ->from($db->quoteName('#__scheduler_tasks'))
+        ->where($db->quoteName('type') . ' = ' . $db->quote($taskType))
+        ->where($db->quoteName('state') . ' = 1')
+        ->order($db->quoteName('id'));
+      $enabled = $db->setQuery((string) $query . ' FOR UPDATE')->loadColumn();
+
+      if(!\in_array((int) $data['taskid'], array_map('intval', $enabled), true))
+      {
+        throw new \RuntimeException(Text::sprintf('COM_JOOMGALLERY_TASK_ERROR_NO_SCHEDULER', 'recreate'));
+      }
+
+      $query = $db->createQuery()
+        ->select($db->quoteName('t.params'))
+        ->from($db->quoteName('#__joomgallery_task_items', 'i'))
+        ->join('INNER', $db->quoteName('#__joomgallery_tasks', 't'), $db->quoteName('t.id') . ' = ' . $db->quoteName('i.task_id'))
+        ->where($db->quoteName('t.type') . ' = ' . $db->quote($taskType))
+        ->where($db->quoteName('t.published') . ' = 1')
+        ->whereIn($db->quoteName('i.item_id'), array_values($imageIds))
+        ->whereIn($db->quoteName('i.status'), ['pending', 'processing'], ParameterType::STRING);
+
+      foreach($db->setQuery($query)->loadColumn() as $params)
+      {
+        if((json_decode($params ?? '', true)['type'] ?? 'thumbnail') === $variant)
+        {
+          throw new \RuntimeException(Text::_('COM_JOOMGALLERY_TASK_ERROR_RECREATE_ALREADY_QUEUED'));
+        }
+      }
+
+      $data['queue']     = implode(',', $imageIds);
+      $data['published'] = 1;
+
+      if(!$this->save($data))
+      {
+        throw new \RuntimeException($this->getError() ?: Text::_('COM_JOOMGALLERY_TASK_ERROR_SAVE_FAILED'));
+      }
+
+      $db->transactionCommit(true);
+
+      return true;
+    }
+    catch (\Throwable $e)
+    {
+      if($transaction)
+      {
+        $db->transactionRollback(true);
+      }
+
+      $this->setError($e->getMessage());
+
+      return false;
+    }
   }
 
   /**

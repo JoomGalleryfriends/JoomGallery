@@ -45,11 +45,9 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
   public $impath = '';
 
   /**
-   * Path to the convert comment in the terminal
-   *
-   * @var string
+   * Executable and fixed arguments for ImageMagick conversion.
    */
-  public $convert_path = '';
+  private array $convertCommand = [];
 
   /**
    * ImageMagick commands
@@ -92,7 +90,7 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
     parent::__construct($keep_metadata, $keep_anim);
 
     $this->impath    = $impath;
-    $this->rndNumber = \strval(mt_rand(1000, 9999));
+    $this->rndNumber = bin2hex(random_bytes(16));
   }
 
   /**
@@ -104,38 +102,174 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
    */
   public function version()
   {
-    // Check, if exec command is available
-    $disabled_functions = explode(',', \ini_get('disable_functions'));
+    return $this->discover();
+  }
 
-    foreach($disabled_functions as $disabled_function)
+  /**
+   * Detect the installed ImageMagick version and set the conversion command prefix.
+   *
+   * @return  string|false  ImageMagick version string, or false if unavailable.
+   *
+   * @since   4.5.0
+   */
+  private function discover()
+  {
+    $this->convertCommand = [];
+
+    // Prefer ImageMagick 7 and verify the banner before accepting either executable.
+    foreach(['magick', 'convert'] as $name)
     {
-      if(trim($disabled_function) == 'exec')
+      $status = $this->runProcess([$this->executable($name), '-version'], $output, 10);
+
+      if($status !== 0 || !preg_match('/^Version:\s+ImageMagick\b/m', $output))
       {
-        return false;
-      }
-    }
-
-    // Check availability and version of ImageMagick v7.x
-    @exec(trim($this->impath) . 'magick -version', $output);
-
-    if($output)
-    {
-      // new version (>= v7.x)
-      return str_replace(['Version: ', ' http://www.imagemagick.org'], ['',''], $output[0]);
-    }
-
-
-      // Check availability and version of ImageMagick v6.x
-      @exec(trim($this->impath) . 'convert -version', $output);
-
-      if($output)
-      {
-        // old version (<= v6.x)
-        return str_replace(['Version: ', ' http://www.imagemagick.org'], ['',''], $output[0]);
+        continue;
       }
 
+      $this->convertCommand = [$this->executable($name)];
 
-        return false;
+      // ImageMagick 7 uses a convert subcommand. ImageMagick 6 uses a standalone executable.
+      if($name === 'magick')
+      {
+        $this->convertCommand[] = 'convert';
+      }
+
+      $version = strtok($output, "\r\n");
+
+      return str_replace(['Version: ', ' http://www.imagemagick.org'], ['', ''], $version);
+    }
+
+    return false;
+  }
+
+  /**
+   * Resolve an ImageMagick executable name using the configured binary directory.
+   *
+   * @param   string  $name  ImageMagick executable name without an extension.
+   *
+   * @return  string  Executable path or name for lookup on the process PATH.
+   *
+   * @since   4.5.0
+   */
+  private function executable(string $name): string
+  {
+    $directory = trim($this->impath);
+
+    // Let the operating system search PATH when no directory is configured.
+    if($directory === '')
+    {
+      return $name;
+    }
+
+    $suffix = PHP_OS_FAMILY === 'Windows' ? '.exe' : '';
+
+    return rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . $name . $suffix;
+  }
+
+  /**
+   * Run an ImageMagick command without a shell and capture its standard output.
+   *
+   * @param   array        $command  Executable followed by individual arguments.
+   * @param   string|null  $output   Receives up to 1 MiB of standard output.
+   * @param   int          $timeout  Maximum runtime in seconds before termination.
+   *
+   * @return  int  Process exit status, or -1 if execution fails or times out.
+   *
+   * @since   4.5.0
+   */
+  private function runProcess(array $command, ?string &$output = null, int $timeout = 120): int
+  {
+    $output = '';
+
+    // Check that PHP can start, monitor and terminate the process.
+    if( !\function_exists('proc_open') || !\function_exists('proc_get_status') ||
+        !\function_exists('proc_terminate') || !\function_exists('proc_close')
+      )
+    {
+      return -1;
+    }
+
+    // Capture stdout in a temporary file so a full pipe cannot stall the process.
+    $stdout = tmpfile();
+
+    if($stdout === false)
+    {
+      return -1;
+    }
+
+    $null        = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+    $descriptors = [0 => ['file', $null, 'r'], 1 => $stdout, 2 => ['file', $null, 'w']];
+
+    try
+    {
+      // Pass the executable and arguments directly to the process API.
+      $process = @proc_open($command, $descriptors, $pipes, null, null, ['bypass_shell' => true]);
+
+      if(!\is_resource($process))
+      {
+        return -1;
+      }
+
+      // Poll against a monotonic deadline and collect output once the process stops.
+      $deadline = hrtime(true) + $timeout * 1000000000;
+
+      try
+      {
+        do
+        {
+          $status = proc_get_status($process);
+
+          if(!$status['running'])
+          {
+            rewind($stdout);
+            $output = (string) stream_get_contents($stdout, 1024 * 1024);
+
+            return $status['exitcode'];
+          }
+
+          usleep(10000);
+        }
+        while(hrtime(true) < $deadline);
+
+        // Terminate work that exceeds the deadline before closing the process handle.
+        proc_terminate($process, 9);
+
+        return -1;
+      }
+      finally
+      {
+        proc_close($process);
+      }
+    }
+    finally
+    {
+      fclose($stdout);
+    }
+  }
+
+  /**
+   * Run a rendering command and roll back the output if it fails validation.
+   *
+   * @param   array   $command  ImageMagick executable and rendering arguments.
+   * @param   string  $file     Destination image path to validate.
+   *
+   * @return  bool  True if the command succeeds and produces a valid image.
+   *
+   * @since   4.5.0
+   */
+  private function renderImage(array $command, string $file): bool
+  {
+    // Require both a successful exit and a readable image.
+    if($this->runProcess($command) === 0 && $this->checkValidImage($file))
+    {
+      return true;
+    }
+
+    $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_SERVERPROBLEM_EXEC', 'ImageMagick'));
+    // Restore a backup or remove incomplete output using the shared image rollback.
+    $this->rollback($this->src_file, $file);
+
+    return false;
   }
 
   /**
@@ -175,47 +309,16 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
   public function read($file, $is_stream = false, $base64 = false): bool
   {
     // Reset commands
-    $this->commands = [];
+    $this->commands     = [];
+    $this->watermarking = false;
 
-    // Check, if exec command is available
-    $disabled_functions = explode(',', \ini_get('disable_functions'));
+    $version = $this->discover();
 
-    foreach($disabled_functions as $disabled_function)
+    if($version === false)
     {
-      if(trim($disabled_function) == 'exec')
-      {
-        $this->component->addDebug(Text::_('COM_JOOMGALLERY_SERVICE_ERROR_EXEC_DISABLED'));
+      $this->component->addDebug(Text::_('COM_JOOMGALLERY_SERVICE_ERROR_IM_NOTFOUND'));
 
-        return false;
-      }
-    }
-
-    // Check availability and version of ImageMagick
-    @exec(trim($this->impath) . 'convert -version', $output_convert);
-    @exec(trim($this->impath) . 'magick -version', $output_magick);
-
-    if($output_magick)
-    {
-      // use new version (>= v7.x) if available
-      $this->convert_path = trim($this->impath) . 'magick convert';
-
-      $version = str_replace(['Version: ', ' http://www.imagemagick.org'], ['',''], $output_magick[0]);
-    }
-    else
-    {
-      if($output_convert)
-      {
-        // otherwise use old version (<= v6.x)
-        $this->convert_path = trim($this->impath) . 'convert';
-
-        $version = str_replace(['Version: ', ' http://www.imagemagick.org'], ['',''], $output_convert[0]);
-      }
-      else
-      {
-        $this->component->addDebug(Text::_('COM_JOOMGALLERY_SERVICE_ERROR_IM_NOTFOUND'));
-
-        return false;
-      }
+      return false;
     }
 
     // Prepare input string
@@ -256,7 +359,7 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
     // Delete all metadata, if needed
     if(!$this->keep_metadata)
     {
-      $this->commands['strip'] = ' -strip';
+      $this->commands['strip'] = ['-strip'];
     }
 
     $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_USED_PROCESSOR', $version));
@@ -277,6 +380,11 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
    */
   public function write($file, $quality = 100): bool
   {
+    if(!$this->convertCommand)
+    {
+      return false;
+    }
+
     // Check image availability
     if(empty($this->res_imginfo['width']) || empty($this->res_imginfo['height']))
     {
@@ -306,78 +414,33 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
     $file = Path::clean($file);
 
     // Set output quality
-    $this->commands['quality'] = ' -quality "' . $quality . '"';
+    $this->commands['quality'] = ['-quality', (string) (int) $quality];
 
     // Rotate image, if needed (use auto-orient command)
     if($this->auto_orient)
     {
-      $this->commands['auto-orient'] = ' -auto-orient';
+      $this->commands['auto-orient'] = ['-auto-orient'];
 
       $this->component->addDebug(Text::_('COM_JOOMGALLERY_SERVICE_AUTOORIENT_IMAGE'));
     }
 
     if($this->auto_orient && $this->method == 3)
     {
-      $this->commands['repage'] = ' +repage';
+      $this->commands['repage'] = ['+repage'];
     }
 
     // Delete all metadata, if needed
     if(!$this->keep_metadata)
     {
-      $this->commands['strip'] = ' -strip';
+      $this->commands['strip'] = ['-strip'];
     }
 
-    // assemble the shell command
-    $convert = $this->assemble($file);
-
-    /// Remove '[0]' from src_file
+    $command        = $this->assemble($file);
     $this->src_file = str_replace('[0]', '', $this->src_file);
 
-    $return_var = null;
-    $dummy      = null;
-    $filecheck  = true;
-
-    // execute the resize
-    @exec($convert, $dummy, $return_var);
-
-    // Check that the resized image is valid
-    if(!$this->checkValidImage($file))
+    if(!$this->renderImage($command, $file))
     {
-      $filecheck = false;
-    }
-
-    // Workaround for servers with wwwrun problem
-    if($return_var != 0 || !$filecheck)
-    {
-      $dir = \dirname($file);
-      //JoomFile::chmod($dir, '0777', true);
-      Path::setPermissions(Path::clean($dir), null, '0777');
-
-      // Execute the resize
-      @exec($convert, $dummy, $return_var);
-
-      //JoomFile::chmod($dir, '0755', true);
-      Path::setPermissions(Path::clean($dir), null, '0755');
-
-      // Check that the resized image is valid
-      if(!$this->checkValidImage($file))
-      {
-        $filecheck = false;
-      }
-
-      if($return_var != 0 || !$filecheck)
-      {
-        $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_SERVERPROBLEM_EXEC', 'exec(' . $convert . ');'));
-        $this->rollback($this->src_file, $file);
-
-        return false;
-      }
-    }
-
-    // Debugoutput: shell command
-    if($this->app->get('debug', false))
-    {
-      $this->component->addDebug('<strong>Shell command:</strong><br />' . $convert);
+      return false;
     }
 
     // If there is watermarking perform this last
@@ -386,7 +449,7 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
       // Perform watermarking
       $wtm_files = $this->execWatermarking($file, $file);
 
-      if(!is_file(Path::clean($wtm_files['dst_file'])))
+      if($wtm_files === false || !is_file(Path::clean($wtm_files['dst_file'])))
       {
         $this->component->addDebug(Text::_('COM_JOOMGALLERY_SERVICE_ERROR_WATERMARKING'));
         $this->component->addLog(Text::_('COM_JOOMGALLERY_SERVICE_ERROR_WATERMARKING'), 'error', 'jerror');
@@ -408,7 +471,7 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
     }
 
     // Delete resized watermark file
-    if($this->watermarking && is_file(Path::clean($wtm_files['wtm_file'])))
+    if($this->watermarking && $wtm_files['wtm_file'] !== '' && is_file(Path::clean($wtm_files['wtm_file'])))
     {
       File::delete($wtm_files['wtm_file']);
     }
@@ -660,7 +723,7 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
       if($this->src_imginfo['animation'] && $this->keep_anim && $this->src_type == 'GIF')
       {
         // If resizing an animation, use coalesce for better results
-        $this->commands['coalesce'] = ' -coalesce';
+        $this->commands['coalesce'] = ['-coalesce'];
       }
     }
 
@@ -670,19 +733,19 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
     if($method == 4)
     {
       // Assembling the imagick command for cropping
-      $this->commands['crop'] = ' -crop "' . $this->dst_imginfo['src']['width'] . 'x' . $this->dst_imginfo['src']['height'] . '+' . $this->dst_imginfo['offset_x'] . '+' . $this->dst_imginfo['offset_y'] . '" +repage';
+      $this->commands['crop'] = ['-crop', $this->dst_imginfo['src']['width'] . 'x' . $this->dst_imginfo['src']['height'] . '+' . $this->dst_imginfo['offset_x'] . '+' . $this->dst_imginfo['offset_y'], '+repage'];
     }
 
     if(!$noResize)
     {
       // Assembling the imagick command for resizing if resizing is needed
-      $this->commands['resize'] = ' -resize "' . $this->dst_imginfo['width'] . 'x' . $this->dst_imginfo['height'] . '"';
+      $this->commands['resize'] = ['-resize', $this->dst_imginfo['width'] . 'x' . $this->dst_imginfo['height']];
     }
 
     if($unsharp)
     {
       // Assembling the imagick command for the unsharp masking
-      $this->commands['unsharp'] = ' -unsharp "3.5x1.2+1.0+0.10"';
+      $this->commands['unsharp'] = ['-unsharp', '3.5x1.2+1.0+0.10'];
     }
 
     // Clean up working area (imginfo)
@@ -763,13 +826,13 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
       if($this->src_imginfo['animation'] && $this->keep_anim && $this->src_type == 'GIF')
       {
         // If resizing an animation, use coalesce for better results
-        $this->commands['coalesce'] = ' -coalesce';
+        $this->commands['coalesce'] = ['-coalesce'];
       }
     }
 
     if(!$this->auto_orient && $this->dst_imginfo['angle'] > 0)
     {
-      $this->commands['rotate'] = ' -rotate "-' . $angle . '"';
+      $this->commands['rotate'] = ['-rotate', '-' . $angle];
       $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_ROTATE_BY_ANGLE', $angle));
     }
 
@@ -848,21 +911,21 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
       if($this->src_imginfo['animation'] && $this->keep_anim && $this->src_type == 'GIF')
       {
         // If resizing an animation, use coalesce for better results
-        $this->commands['coalesce'] = ' -coalesce';
+        $this->commands['coalesce'] = ['-coalesce'];
       }
     }
 
     // Capture commands
-    $this->commands['flip'] = '';
+    $this->commands['flip'] = [];
 
     if($this->dst_imginfo['flip'] == 'vertically' || $this->dst_imginfo['flip'] == 'both')
     {
-      $this->commands['flip'] .= ' -flip';
+      $this->commands['flip'][] = '-flip';
     }
 
     if($this->dst_imginfo['flip'] == 'horizontally' || $this->dst_imginfo['flip'] == 'both')
     {
-      $this->commands['flip'] .= ' -flop';
+      $this->commands['flip'][] = '-flop';
     }
 
     // Add debugoutput
@@ -975,34 +1038,12 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
     // Set watermarking settings
     $this->wtm_imginfo = ['wtm_pos' => $wtm_pos, 'wtm_resize' => $wtm_resize, 'wtm_newSize' => $wtm_newSize, 'imginfo' => $this->src_imginfo];
 
-    if($this->res_imginfo['animation'] && $this->keep_anim && $this->dst_type == 'GIF')
+    if($this->res_imginfo['animation'] && !$this->keep_anim)
     {
-      // Resize watermark file
-      $this->commands['wtm-resize'] = ' -resize "{widthxheight}" "' . $wtm_file . '" "{tmp_wtm_file}"';
-
-      // Positioning of the watermark
-      $this->commands['wtm-pos'] = ' "{src_file}" -coalesce -gravity "northwest" -geometry "{+position[0]+$position[1]}" null:';
-
-      // copy watermark on top of image
-      $this->commands['watermark'] = ' "{tmp_wtm_file}" -layers composite -layers optimize "{dst_file}"';
+      $this->onlyFirstFrame();
     }
-    else
-    {
-      if($this->res_imginfo['animation'] && !$this->keep_anim)
-      {
-        // If resizing an animation but not preserving the animation, consider only first frame
-        $this->onlyFirstFrame();
-      }
 
-      // Resize watermark file
-      $this->commands['wtm-resize'] = ' "' . $wtm_file . '" -resize "{widthxheight}"';
-
-      // Positioning of the watermark
-      $this->commands['wtm-pos'] = ' "{src_file}" +swap -gravity "northwest" -geometry "{+position[0]+$position[1]}"';
-
-      // copy watermark on top of image
-      $this->commands['watermark'] = ' -define compose:args=' . $opacity . ',100 -compose dissolve -composite' . ' "{dst_file}"';
-    }
+    $this->commands['watermark'] = [$wtm_file, (string) $opacity];
 
     return true;
   }
@@ -1016,30 +1057,14 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
    */
   public function getTypes(): array
   {
-    // Check, if exec command is available
-    $disabled_functions = explode(',', \ini_get('disable_functions'));
-
-    foreach($disabled_functions as $disabled_function)
-    {
-      if(trim($disabled_function) == 'exec')
-      {
-        return [];
-      }
-    }
-
-    // Get supported types of ImageMagick v7.x
-    @exec(trim($this->impath) . 'magick -list format', $output);
-
-    if(!$output)
-    {
-      // Get supported types of ImageMagick v6.x
-      @exec(trim($this->impath) . 'convert -list format', $output);
-    }
-
-    if(!$output)
+    if($this->discover() === false
+      || $this->runProcess([$this->convertCommand[0], '-list', 'format'], $stdout, 10) !== 0
+      || $stdout === '')
     {
       return [];
     }
+
+    $output = preg_split('/\r\n|\n|\r/', rtrim($stdout));
 
     // skip first two lines of output
     array_splice($output, 0, 2);
@@ -1091,69 +1116,23 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
    *
    * @param   string   $file     Path to the destination file
    *
-   * @return  string   Convert command
+   * @return  array   Convert command
    *
    * @since   4.0.0
    */
-  protected function assemble($file): string
+  protected function assemble($file): array
   {
-    // assemble the commands
-    $commands = '';
+    $command = $this->convertCommand;
 
-    if(isset($this->commands['coalesce']))
+    foreach(['coalesce', 'auto-orient', 'repage', 'strip', 'rotate', 'flip', 'crop', 'resize', 'quality', 'unsharp'] as $option)
     {
-      $commands .= $this->commands['coalesce'];
+      array_push($command, ...($this->commands[$option] ?? []));
     }
 
-    if(isset($this->commands['auto-orient']))
-    {
-      $commands .= $this->commands['auto-orient'];
-    }
+    $command[] = $this->src_file;
+    $command[] = $file;
 
-    if(isset($this->commands['repage']))
-    {
-      $commands .= $this->commands['repage'];
-    }
-
-    if(isset($this->commands['strip']))
-    {
-      $commands .= $this->commands['strip'];
-    }
-
-    if(isset($this->commands['rotate']))
-    {
-      $commands .= $this->commands['rotate'];
-    }
-
-    if(isset($this->commands['flip']))
-    {
-      $commands .= $this->commands['flip'];
-    }
-
-    if(isset($this->commands['crop']))
-    {
-      $commands .= $this->commands['crop'];
-    }
-
-    if(isset($this->commands['resize']))
-    {
-      $commands .= $this->commands['resize'];
-    }
-
-    if(isset($this->commands['quality']))
-    {
-      $commands .= $this->commands['quality'];
-    }
-
-    if(isset($this->commands['unsharp']))
-    {
-      $commands .= $this->commands['unsharp'];
-    }
-
-    // Assembling the shell code for the resize with imagick
-    $convert = $this->convert_path . ' ' . $commands . ' "' . $this->src_file . '" "' . $file . '"';
-
-    return $convert;
+    return $command;
   }
 
   /**
@@ -1184,185 +1163,51 @@ class IMtools extends BaseIMGtools implements IMGtoolsInterface
     // Generate information about type, dimension and origin of watermark
     $position = $this->getWatermarkingInfo($this->res_imginfo, $this->wtm_imginfo['wtm_pos'], $this->wtm_imginfo['wtm_resize'], $this->wtm_imginfo['wtm_newSize']);
 
-    // If we are manipulating a animated image and watermaks needs resize
-    // do first a resize
-    $wtm_file = '';
+    [$watermark, $opacity] = $this->commands['watermark'];
+    $size                  = $this->dst_imginfo['width'] . 'x' . $this->dst_imginfo['height'];
+    $offset                = '+' . $position[0] . '+' . $position[1];
+    $src_file              = Path::clean($src_file ?: $this->src_file);
+    $tmp_folder            = $this->app->get('tmp_path');
+    $dst_file              = Path::clean($dst_file ?: $tmp_folder . '/tmp_wtm_img_' . $this->rndNumber . '.' . strtolower($this->src_type));
+    $wtm_file              = '';
 
-    if($this->res_imginfo['animation'] && $this->keep_anim && $this->dst_type == 'GIF' && isset($this->commands['wtm-resize']))
+    if($this->res_imginfo['animation'] && $this->keep_anim && $this->dst_type === 'GIF')
     {
-      $wtm_file = $this->execWatermarkResize();
-    }
+      $wtm_file = $tmp_folder . '/tmp_wtm_' . $this->rndNumber . '.' . strtolower($this->wtm_type);
+      $resize   = [...$this->convertCommand, '-resize', $size, $watermark, $wtm_file];
 
-    // assemble the commands
-    $commands = '';
-
-    if(isset($this->commands['wtm-resize']))
-    {
-      $this->commands['wtm-resize'] = str_replace('{widthxheight}', $this->dst_imginfo['width'] . 'x' . $this->dst_imginfo['height'], $this->commands['wtm-resize']);
-      $commands                    .= $this->commands['wtm-resize'];
-    }
-
-    if(isset($this->commands['wtm-pos']))
-    {
-      if(!$src_file)
+      if(!$this->renderImage($resize, $wtm_file))
       {
-        // Use src_file if no other is given
-        $src_file = $this->src_file;
-      }
-
-      // Get watermarking source file
-      Path::clean($src_file);
-      $this->commands['wtm-pos'] = str_replace('{src_file}', $src_file, $this->commands['wtm-pos']);
-
-      $this->commands['wtm-pos'] = str_replace('{+position[0]+$position[1]}', '+' . $position[0] . '+' . $position[1], $this->commands['wtm-pos']);
-
-      $commands .= $this->commands['wtm-pos'];
-    }
-
-
-    if(isset($this->commands['watermark']))
-    {
-      if(!$dst_file)
-      {
-        // Define temporary image file to be created
-        $tmp_folder = $this->app->get('tmp_path');
-        $dst_file   = $tmp_folder . '/tmp_wtm_img_' . $this->rndNumber . '.' . strtolower($this->src_type);
-      }
-
-      Path::clean($dst_file);
-      $this->commands['watermark'] = str_replace('{dst_file}', $dst_file, $this->commands['watermark']);
-
-      $commands .= $this->commands['watermark'];
-    }
-
-    // Assembling the shell code for the resize with imagick
-    $convert = $this->convert_path . ' ' . $commands;
-
-    $return_var = null;
-    $dummy      = null;
-    $filecheck  = true;
-
-    // execute the resize
-    @exec($convert, $dummy, $return_var);
-
-    // Check that the resized image is valid
-    if(!$this->checkValidImage($dst_file))
-    {
-      $filecheck = false;
-    }
-
-    // Workaround for servers with wwwrun problem
-    if($return_var != 0 || !$filecheck)
-    {
-      $dir = \dirname($dst_file);
-      //JoomFile::chmod($dir, '0777', true);
-      Path::setPermissions(Path::clean($dir), null, '0777');
-
-      // Execute the resize
-      @exec($convert, $dummy, $return_var);
-
-      //JoomFile::chmod($dir, '0755', true);
-      Path::setPermissions(Path::clean($dir), null, '0755');
-
-      // Check that the resized image is valid
-      if(!$this->checkValidImage($dst_file))
-      {
-        $filecheck = false;
-      }
-
-      if($return_var != 0 || !$filecheck)
-      {
-        $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_SERVERPROBLEM_EXEC', 'exec(' . $convert . ');'));
-        $this->component->addLog(Text::sprintf('COM_JOOMGALLERY_SERVICE_SERVERPROBLEM_EXEC', 'exec(' . $convert . ');'), 'error', 'jerror');
-        $this->rollback($this->src_file, $dst_file);
-
         return false;
       }
+
+      $command = [
+        ...$this->convertCommand, $src_file, '-coalesce', '-gravity', 'northwest', '-geometry', $offset,
+        'null:', $wtm_file, '-layers', 'composite', '-layers', 'optimize', $dst_file];
+    }
+    else
+    {
+      if($this->res_imginfo['animation'] && !$this->keep_anim)
+      {
+        $src_file = str_ends_with($src_file, '[0]') ? $src_file : $src_file . '[0]';
+      }
+
+      $command = [
+        ...$this->convertCommand, $watermark, '-resize', $size, $src_file, '+swap', '-gravity', 'northwest',
+        '-geometry', $offset, '-define', 'compose:args=' . $opacity . ',100', '-compose', 'dissolve', '-composite', $dst_file];
     }
 
-    // Debugoutput: shell command
-    if($this->app->get('debug', false))
+    if(!$this->renderImage($command, $dst_file))
     {
-      $this->component->addDebug('<strong>Shell command (watermarking):</strong><br />' . $convert);
+      if($wtm_file !== '' && is_file($wtm_file))
+      {
+        File::delete($wtm_file);
+      }
+
+      return false;
     }
 
     return ['dst_file' => $dst_file, 'wtm_file' => $wtm_file];
-  }
-
-  /**
-   * Watermarking image and store it as temp file
-   * Supported image-types: depending on IM version
-   *
-   * @return  string   Path to the created temp file
-   *
-   * @since   4.0.0
-   */
-  protected function execWatermarkResize(): string
-  {
-    // Define temporary image file to be created
-    $tmp_folder = $this->app->get('tmp_path');
-    $tmp_file   = $tmp_folder . '/tmp_wtm_' . $this->rndNumber . '.' . strtolower($this->wtm_type);
-
-    // Apply temp file to commands
-    $this->commands['wtm-resize'] = str_replace('{tmp_wtm_file}', $tmp_file, $this->commands['wtm-resize']);
-    $this->commands['wtm-resize'] = str_replace('{widthxheight}', $this->dst_imginfo['width'] . 'x' . $this->dst_imginfo['height'], $this->commands['wtm-resize']);
-    $this->commands['watermark']  = str_replace('{tmp_wtm_file}', $tmp_file, $this->commands['watermark']);
-
-    // Assembling the shell code for the resize with imagick
-    $convert = $this->convert_path . ' ' . $this->commands['wtm-resize'];
-
-    $return_var = null;
-    $dummy      = null;
-    $filecheck  = true;
-
-    // execute the resize
-    @exec($convert, $dummy, $return_var);
-
-    // Check that the resized image is valid
-    if(!$this->checkValidImage($tmp_file))
-    {
-      $filecheck = false;
-    }
-
-    // Workaround for servers with wwwrun problem
-    if($return_var != 0 || !$filecheck)
-    {
-      $dir = \dirname($tmp_file);
-      //JoomFile::chmod($dir, '0777', true);
-      Path::setPermissions(Path::clean($dir), null, '0777');
-
-      // Execute the resize
-      @exec($convert, $dummy, $return_var);
-
-      //JoomFile::chmod($dir, '0755', true);
-      Path::setPermissions(Path::clean($dir), null, '0755');
-
-      // Check that the resized image is valid
-      if(!$this->checkValidImage($tmp_file))
-      {
-        $filecheck = false;
-      }
-
-      if($return_var != 0 || !$filecheck)
-      {
-        $this->component->addDebug(Text::sprintf('COM_JOOMGALLERY_SERVICE_SERVERPROBLEM_EXEC', 'exec(' . $convert . ');'));
-        $this->component->addLog(Text::sprintf('COM_JOOMGALLERY_SERVICE_SERVERPROBLEM_EXEC', 'exec(' . $convert . ');'), 'error', 'jerror');
-        $this->rollback($this->src_file, $tmp_file);
-
-        return false;
-      }
-    }
-
-    // Debugoutput: shell command
-    if($this->app->get('debug', false))
-    {
-      $this->component->addDebug('<strong>Shell command (watermark-resize):</strong><br />' . $convert);
-    }
-
-    // unset wtm-resize command
-    unset($this->commands['wtm-resize']);
-
-    return $tmp_file;
   }
 
   /**

@@ -91,6 +91,39 @@ class UserimageModel extends AdminImageModel
   }
 
   /**
+   * Load an image the current visitor may view and replace.
+   *
+   * @param   int  $id  Image ID from the request.
+   *
+   * @return  object|null  Authorized image, or null if unavailable.
+   *
+   * @since   4.5.0
+   */
+  public function getReplaceableImage(int $id): ?object
+  {
+    if($id <= 0)
+    {
+      return null;
+    }
+
+    try
+    {
+      $image = $this->getItem($id);
+
+      if($image && (int) $image->id === $id && $this->canEdit($image) && $this->canReadThumbnailSource($image))
+      {
+        return $image;
+      }
+    }
+    catch (\Exception $e)
+    {
+      // An unavailable record or failed authorization check must never disclose form data.
+    }
+
+    return null;
+  }
+
+  /**
    * Method to get the profile form.
    *
    * The base form is loaded from XML

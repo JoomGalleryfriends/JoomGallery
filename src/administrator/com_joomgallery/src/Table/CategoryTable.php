@@ -80,6 +80,13 @@ class CategoryTable extends MultipleAssetsTable implements VersionableTableInter
   public $def_itemtype = 'category';
 
   /**
+   * Submitted rule fields mapped to the supported category asset types.
+   *
+   * @since  4.5.0
+   */
+  public const RULE_FIELDS = ['rules' => 'category', 'rules-image' => 'image'];
+
+  /**
    * Constructor
    *
    * @param   JDatabase  &$db               A database connector object
@@ -121,9 +128,11 @@ class CategoryTable extends MultipleAssetsTable implements VersionableTableInter
    */
   public function load($keys = null, $reset = true)
   {
-    $res  = parent::load($keys, $reset);
-    $comp = Factory::getApplication('administrator')->bootComponent(_JOOM_OPTION);
-    $user = $comp->getMVCFactory()->getIdentity();
+    // Rule edits are pending changes for a single record.
+    $this->_rules = [];
+    $res          = parent::load($keys, $reset);
+    $comp         = Factory::getApplication('administrator')->bootComponent(_JOOM_OPTION);
+    $user         = $comp->getMVCFactory()->getIdentity();
     $comp->createAccess();
 
     // Get all unlocked categories of this user from session
@@ -253,27 +262,16 @@ class CategoryTable extends MultipleAssetsTable implements VersionableTableInter
       $array['metadata'] = (string) $registry;
     }
 
-    // Support for multiple rules
-    foreach($array as $key => $value)
-    {
-      if(strpos($key, 'rules') !== false)
-      {
-        // We found a rules entry in the data
-        if($key === 'rules')
-        {
-          $itemtype = 'category';
-        }
-        else
-        {
-          $itemtype = str_replace('rules-', '', $key);
-        }
+    // Bind only the two declared ACL fields. Internal rule state is table-owned.
+    unset($array['_rules'], $array['def_itemtype']);
 
-        // Bind the rules for ACL where supported.
-        $rules = new Rules($value);
-        $this->setRules($rules, $itemtype);
+    foreach(self::RULE_FIELDS as $field => $type)
+    {
+      if(isset($array[$field]))
+      {
+        $this->setRules(new Rules($array[$field]), $type);
       }
     }
-
 
     return parent::bind($array, $ignore);
   }
@@ -316,6 +314,11 @@ class CategoryTable extends MultipleAssetsTable implements VersionableTableInter
       $registry     = new Registry($this->params);
       $this->params = (string) $registry;
     }
+
+    // Track both assets, even on ordinary edits and moves. A null entry preserves
+    // the stored rules, or lets Joomla initialize an asset with inherited rules.
+    $assets       = array_fill_keys(self::RULE_FIELDS, null);
+    $this->_rules = array_replace($assets, array_intersect_key($this->_rules ?? [], $assets));
 
     return parent::store($updateNulls);
   }

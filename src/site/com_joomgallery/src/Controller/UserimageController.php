@@ -266,13 +266,13 @@ class UserimageController extends JoomFormController
     $this->checkToken();
 
     $app     = $this->app;
-    $model   = $this->getModel();
+    $model   = $this->getModel('Userimage', 'Site');
     $data    = $this->input->post->get('jform', [], 'array');
     $context = (string) _JOOM_OPTION . '.' . $this->context . '.replace';
     $id      = (int) ($data['id'] ?? 0);
 
-    // Access check.
-    if($id <= 0 || !$this->allowEdit($data, 'id'))
+    // Use the same authorization as the replace form.
+    if(!$model->getReplaceableImage($id))
     {
       $this->setMessage(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error');
       $this->component->addLog(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'), 'error', 'jerror');
@@ -325,7 +325,7 @@ class UserimageController extends JoomFormController
 
       // Redirect back to the replace screen.
     $this->setRedirect(
-        Route::_('index.php?option=' . _JOOM_OPTION . '&view=image&layout=replace&id=' . $id, false)
+        Route::_('index.php?option=' . _JOOM_OPTION . '&view=userimage&layout=replace&id=' . $id, false)
     );
 
       return false;
@@ -345,7 +345,7 @@ class UserimageController extends JoomFormController
       $this->component->addLog(Text::sprintf('COM_JOOMGALLERY_ERROR_REPLACE_IMAGETYPE', ucfirst($validData['replacetype']), $model->getError()), 'error', 'jerror');
 
     $this->setRedirect(
-        Route::_('index.php?option=' . _JOOM_OPTION . '&view=image&layout=replace&id=' . $id, false)
+        Route::_('index.php?option=' . _JOOM_OPTION . '&view=userimage&layout=replace&id=' . $id, false)
     );
 
       return false;

@@ -54,6 +54,32 @@ interface ServerInterface
   public function loadUpload(?string $uuid = null): bool;
 
   /**
+   * Resolve the completed file of the authorized upload for the submitted target.
+   *
+   * @param   int  $catid    Submitted target category ID.
+   * @param   int  $imageid  Image ID for a replacement, or 0 for a new image.
+   *
+   * @return  string  Path to the completed TUS upload file.
+   *
+   * @since  4.5.0
+   */
+  public function getCompletedUploadPath(int $catid, int $imageid): string;
+
+  /**
+   * Move the completed upload into an exclusively created processing directory.
+   *
+   * @param   string  $uuid       Server-issued upload identifier.
+   * @param   int     $catid      Submitted target category ID.
+   * @param   int     $imageid    Image ID for a replacement, or 0 for a new image.
+   * @param   string  $extension  Validated lowercase image extension without a leading dot.
+   *
+   * @return  string  Path to the staged image file.
+   *
+   * @since  4.5.0
+   */
+  public function stageCompletedUpload(string $uuid, int $catid, int $imageid, string $extension): string;
+
+  /**
    * Sets upload size limit
    *
    * @param int $value

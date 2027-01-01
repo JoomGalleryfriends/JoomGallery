@@ -27,6 +27,8 @@ class UsercategoriesController extends AdminCategoriesController
 {
   use RoutingTrait;
 
+  protected const SITE_TASKS = ['publish', 'unpublish', 'delete', 'checkin', 'saveorderajax', 'saveorder', 'orderup', 'orderdown', 'reorder'];
+
   /**
    * Constructor.
    *

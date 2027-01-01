@@ -16,6 +16,7 @@ namespace Joomgallery\Component\Joomgallery\Administrator\View\Category;
 
 use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
 use Joomgallery\Component\Joomgallery\Administrator\View\JoomGalleryRawView;
+use Joomla\Component\Media\Administrator\Exception\FileNotFoundException;
 use Joomla\Component\Media\Administrator\Exception\InvalidPathException;
 
 /**
@@ -44,27 +45,35 @@ class RawView extends JoomGalleryRawView
     // Get image path
     $img_path = JoomHelper::getCatImg($id, $type, false, false);
 
-    // Create filesystem service
-    $adapter = '';
+    $this->streamCategoryImage($img_path, $id === 0 ? 'local-images' : '');
+  }
 
-    if($id === 0)
-    {
-      // Force local-images adapter to load the no-image file
-      $adapter = 'local-images';
-    }
+  /**
+   * Stream a resolved category image through the selected adapter.
+   *
+   * @param   string       $path          Resolved image path.
+   * @param   string       $adapter       Filesystem adapter, or empty for the configured default.
+   * @param   string|null  $errorMessage  Optional public message for a failed read.
+   *
+   * @return  void
+   *
+   * @since   4.5.0
+   */
+  protected function streamCategoryImage(string $path, string $adapter, ?string $errorMessage = null): void
+  {
     $this->component->createFilesystem($adapter);
 
-    // Get image resource
     try
     {
-      list($file_info, $resource) = $this->component->getFilesystem()->getResource($img_path);
+      [$fileInfo, $resource] = $this->component->getFilesystem()->getResource($path);
     }
-    catch (InvalidPathException $e)
+    catch (FileNotFoundException | InvalidPathException $e)
     {
-      $this->outputError(404, $e->getMessage());
+      $this->outputError(404, $errorMessage ?? $e->getMessage());
+
+      return;
     }
 
-    // Output
-    $this->outputResource($resource, $file_info->mime_type, $img_path, $file_info->size);
+    $this->outputResource($resource, $fileInfo->mime_type, $path, $fileInfo->size);
   }
 }

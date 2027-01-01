@@ -254,6 +254,7 @@ class GalleryModel extends JoomItemModel
 
     // Apply filters
     $listModel->setState('filter.access', $user->getAuthorisedViewLevels());
+    $listModel->setState('filter.gallery.unlockedCategories', CategoryModel::getUnlockedCategoryIds($this->app));
     $listModel->setState('filter.published', 1);
     $listModel->setState('filter.showunapproved', 0);
     $listModel->setState('filter.showhidden', 0);

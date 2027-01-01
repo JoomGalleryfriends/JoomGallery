@@ -335,7 +335,88 @@ class Server implements ServerInterface
     return true;
   }
 
+  /**
+   * Resolve the completed file of the authorized upload for the submitted target.
+   *
+   * @param   int  $catid    Submitted target category ID.
+   * @param   int  $imageid  Image ID for a replacement, or 0 for a new image.
+   *
+   * @return  string  Path to the completed TUS upload file.
+   *
+   * @since  4.5.0
+   */
+  public function getCompletedUploadPath(int $catid, int $imageid): string
+  {
+    $this->assertUploadAccess();
 
+    if((int) $this->getMetaDataValue('catid') !== $catid || (int) $this->getMetaDataValue('imageid') !== $imageid)
+    {
+      throw new Request('Upload target does not match the submitted image', 403);
+    }
+
+    $file = $this->directory . $this->getFilename();
+    clearstatcache(true, $file);
+    $size = !is_link($file) && is_file($file) ? @filesize($file) : false;
+
+    if( !$this->getMetaDataValue('isfinal') || $size === false || $size <= 0 ||
+        $size !== (int) $this->getMetaDataValue('size') ||
+        $size !== (int) $this->getMetaDataValue('offset')
+      )
+    {
+      throw new Request('Upload is incomplete or no longer available', 400);
+    }
+
+    return $file;
+  }
+
+  /**
+   * Hand off a completed upload to a private, exclusively created staging directory.
+   *
+   * @param   string  $uuid       Server-issued upload identifier.
+   * @param   int     $catid      Submitted target category ID.
+   * @param   int     $imageid    Image ID for a replacement, or 0 for a new image.
+   * @param   string  $extension  Validated lowercase image extension without a leading dot.
+   *
+   * @return  string  Path to the staged image file.
+   *
+   * @since  4.5.0
+   */
+  public function stageCompletedUpload(string $uuid, int $catid, int $imageid, string $extension): string
+  {
+    if(preg_match('/\A[a-z]{1,8}\z/', $extension) !== 1)
+    {
+      throw new \InvalidArgumentException('Invalid staging file extension');
+    }
+
+    // Reload state before handing off the upload after uploader validation and events.
+    $this->loadUpload($uuid);
+    $source    = $this->getCompletedUploadPath($catid, $imageid);
+    $directory = $this->directory . 'joomgallery-tus-' . bin2hex(random_bytes(16));
+
+    if(!@mkdir($directory, 0700))
+    {
+      throw new File('Unable to create upload staging directory', 500);
+    }
+
+    $destination = $directory . DIRECTORY_SEPARATOR . 'image.' . $extension;
+
+    // A same-filesystem rename transfers the upload once without copying the payload.
+    if(!@rename($source, $destination))
+    {
+      @rmdir($directory);
+      throw new File('Unable to stage completed upload', 409);
+    }
+
+    // Retire the sidecar only after the data file has been handed off.
+    $sidecar = $this->directory . $uuid . '.info';
+
+    if(!@unlink($sidecar) && is_file($sidecar))
+    {
+      $this->component->addLog('Unable to remove completed upload metadata', 'warning', 'jerror');
+    }
+
+    return $destination;
+  }
 
   /**
    * Process the POST request

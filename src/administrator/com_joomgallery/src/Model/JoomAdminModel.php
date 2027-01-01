@@ -663,28 +663,50 @@ abstract class JoomAdminModel extends AdminModel
   }
 
   /**
-   * Authorize an update using the stored record, including its owner and category.
+   * Parentless content types with existing create and edit ACL actions.
+   *
+   * @since  4.5.0
+   */
+  private const STANDALONE_COPY_TYPES = ['collection', 'config', 'imagetype', 'tag', 'task'];
+
+  /**
+   * Authorize an update using the stored record.
    */
   public function canEdit($record): bool
   {
     $id = (int) ($record->id ?? 0);
 
-    if($id <= 0 || !\in_array($this->type, ['image', 'category'], true)
-      || ($this->type === 'category' && $id === 1))
+    if($id <= 0 || ($this->type === 'category' && $id === 1))
     {
       return false;
     }
 
-    return $this->type === 'image'
-      ? $this->getAcl()->checkACL('edit', 'image', $id, (int) $record->catid, true)
-      : $this->getAcl()->checkACL('edit', 'category', $id);
+    if($this->type === 'image')
+    {
+      $parentId = JoomHelper::getParent($this->type, $record);
+
+      return $parentId !== false && $this->getAcl()->checkACL('edit', $this->type, $id, $parentId, true);
+    }
+
+    return ( $this->type === 'category' ||
+             \in_array($this->type, self::STANDALONE_COPY_TYPES, true)) &&
+            $this->getAcl()->checkACL(
+                'edit',
+                $this->type,
+                $id
+            );
   }
 
   /**
-   * Authorize creation in a loaded destination category.
+   * Authorize creation in a loaded parent, or in a standalone content type's ACL scope.
    */
   public function canCreate($parent): bool
   {
+    if(\in_array($this->type, self::STANDALONE_COPY_TYPES, true))
+    {
+      return $this->getAcl()->checkACL('add', $this->type);
+    }
+
     $parentId = (int) ($parent->id ?? 0);
 
     if($parentId <= 0 || !\in_array($this->type, ['image', 'category'], true))
@@ -698,19 +720,93 @@ abstract class JoomAdminModel extends AdminModel
   }
 
   /**
-   * Copying requires create permission in the source and destination scopes, not edit.
+   * Authorize a copy from the stored source into its destination scope.
+   *
+   * @param   object      $record       Stored source record.
+   * @param   object|false|null  $destination  Loaded destination parent, if required.
+   *
+   * @return  bool  True if the user may read and copy the source into the destination.
+   *
+   * @since   4.5.0
    */
-  public function canCopy($record, $destination): bool
+  public function canCopy($record, $destination = null): bool
   {
     if(empty($record->id) || ($this->type === 'category' && (int) $record->id === 1))
     {
       return false;
     }
 
-    $parentId = $this->type === 'image' ? (int) $record->catid : (int) $record->parent_id;
-    $parent   = $parentId > 0 ? JoomHelper::getRecord('category', $parentId) : false;
+    try
+    {
+      $parentType = JoomHelper::getParentType($this->type);
 
-    return $this->canCreate($parent) && $this->canCreate($destination);
+      if($parentType !== false)
+      {
+        $parentId = JoomHelper::getParent($this->type, $record);
+        $parent   = $parentId !== false ? JoomHelper::getRecord($parentType, $parentId) : false;
+
+        if(!$parent || !$this->canCreate($parent))
+        {
+          return false;
+        }
+      }
+
+      return $this->canCreate($destination) && $this->canReadItemCopySource($record);
+    }
+    catch (\Exception $e)
+    {
+      return false;
+    }
+  }
+
+  /**
+   * Check source visibility, including the record's parent chain where applicable.
+   *
+   * @param   object       $record  Stored source or ancestor record.
+   * @param   string|null  $type    Content type, or null for this model's source type.
+   *
+   * @return  bool  True if the source is available to the current user.
+   *
+   * @since   4.5.0
+   */
+  protected function canReadItemCopySource(object $record, ?string $type = null): bool
+  {
+    if($type === null && $this->app->isClient('administrator') && $this->canEdit($record))
+    {
+      return true;
+    }
+
+    $type ??= $this->type;
+
+    if($type === 'category')
+    {
+      $category = $this->component->getMVCFactory()->createModel('Category', 'Site');
+      $category->getItem((int) $record->id);
+
+      return $category->getReadRestriction() === null;
+    }
+
+    // A record without a public view level needs an explicit management or model policy.
+    $viewLevels = array_map('intval', $this->app->getIdentity()->getAuthorisedViewLevels());
+
+    if((int) ($record->published ?? 0) !== 1 || (isset($record->approved) && (int) $record->approved !== 1)
+      || ($type === 'image' && !isset($record->approved))
+      || !\in_array((int) ($record->access ?? 0), $viewLevels, true))
+    {
+      return false;
+    }
+
+    $parentType = JoomHelper::getParentType($type);
+
+    if($parentType === false)
+    {
+      return true;
+    }
+
+    $parentId = JoomHelper::getParent($type, $record);
+    $parent   = $parentId !== false ? JoomHelper::getRecord($parentType, $parentId) : false;
+
+    return $parent && $this->canReadItemCopySource($parent, $parentType);
   }
 
   /**

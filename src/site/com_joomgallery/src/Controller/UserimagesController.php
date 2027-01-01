@@ -29,6 +29,8 @@ class UserimagesController extends AdminImagesController // FormController
 {
   use RoutingTrait;
 
+  protected const SITE_TASKS = ['publish', 'unpublish', 'featured', 'unfeatured', 'delete', 'checkin', 'saveorderajax'];
+
   /**
    * Constructor.
    *

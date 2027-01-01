@@ -14,6 +14,8 @@ namespace Joomgallery\Component\Joomgallery\Site\Model;
 \defined('_JEXEC') || die;
 // phpcs:enable PSR1.Files.SideEffects
 
+use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Multilanguage;
@@ -46,6 +48,14 @@ class CategoryModel extends JoomItemModel
    * @since  4.4.0
    */
   protected $imagesModel = null;
+
+  /**
+   * Ancestor check cache
+   *
+   * @var    array
+   * @since  4.5.0
+   */
+  private array $ancestorRestrictions = [];
 
   /**
    * Get the images list model used by the category view.
@@ -136,15 +146,10 @@ class CategoryModel extends JoomItemModel
    */
   public function getItem($id = null)
   {
-    if($this->item === null || $this->item->id != $id)
+    $id = $id ?: $this->getState('category.id');
+
+    if(!$this->item || (int) $this->item->id !== (int) $id)
     {
-      $this->item = false;
-
-      if(empty($id))
-      {
-        $id = $this->getState('category.id');
-      }
-
       // Attempt to load the item
       $adminModel = $this->component->getMVCFactory()->createModel('category', 'administrator');
       $this->item = $adminModel->getItem($id);
@@ -176,6 +181,93 @@ class CategoryModel extends JoomItemModel
     }
 
     return $this->item;
+  }
+
+  /**
+   * Evaluate the category and its ancestors before exposing category content.
+   *
+   * @param   bool  $allowOwnPasswordPrompt  Allow the HTML unlock form for this category.
+   *
+   * @return  ?string  Language key for a denied request, or null if allowed.
+   *
+   * @since   4.5.0
+   *
+   * @throws  \RuntimeException  If the ancestor checks cannot be completed.
+   */
+  public function getReadRestriction(bool $allowOwnPasswordPrompt = false): ?string
+  {
+    if(!$this->item || (int) ($this->item->id ?? 0) < 1
+      || !isset($this->item->lft, $this->item->rgt)
+      || (int) $this->item->lft < 0 || (int) $this->item->rgt <= (int) $this->item->lft
+      || (int) ($this->item->published ?? 0) !== 1
+      || $this->getUnpublishedParents())
+    {
+      return 'COM_JOOMGALLERY_ERROR_UNAVAILABLE_VIEW';
+    }
+
+    $viewLevels = array_map('intval', $this->app->getIdentity()->getAuthorisedViewLevels());
+
+    if(!\in_array((int) ($this->item->access ?? 0), $viewLevels, true) || $this->getAccessibleParents())
+    {
+      return 'COM_JOOMGALLERY_ERROR_ACCESS_VIEW';
+    }
+
+    $locked = array_map('intval', $this->getProtectedParents());
+
+    // Keep the category's own password prompt available, but deny access under a locked ancestor.
+    if(array_diff($locked, [(int) $this->item->id])
+      || (!$allowOwnPasswordPrompt && ($locked || !empty($this->item->pw_protected))))
+    {
+      return 'COM_JOOMGALLERY_CATEGORY_PASSWORD_PROTECTED';
+    }
+
+    return null;
+  }
+
+  /**
+   * Resolve and authorize a fixed or random category thumbnail image.
+   *
+   * @param   object  $category    Stored category or category list row.
+   * @param   bool    $allowRandom  Whether to select a random image when no thumbnail is set.
+   *
+   * @return  object|null  Authorized image, or null to use the placeholder.
+   *
+   * @since   4.5.0
+   */
+  public function getThumbnailImage(object $category, bool $allowRandom): ?object
+  {
+    try
+    {
+      $imageId = (int) ($category->thumbnail ?? 0);
+      $fixed   = $imageId > 0;
+
+      if(!$fixed && $allowRandom)
+      {
+        $includeChildren = $this->component->getConfig()->get('jg_category_view_subcategories_random_subimages', 0, 'int');
+        $imageId         = JoomHelper::getRndImageID($category, $includeChildren);
+      }
+
+      if($imageId <= 0)
+      {
+        return null;
+      }
+
+      $image = JoomHelper::getRecord('image', $imageId);
+
+      // A fixed thumbnail belongs to the category. Random picks may include child categories.
+      if(!$image || ($fixed && (int) $image->catid !== (int) $category->id))
+      {
+        return null;
+      }
+
+      $model = $this->component->getMVCFactory()->createModel('Image', 'Administrator');
+
+      return $model->canReadThumbnailSource($image) ? $image : null;
+    }
+    catch (\Exception $e)
+    {
+      return null;
+    }
   }
 
   /**
@@ -228,6 +320,7 @@ class CategoryModel extends JoomItemModel
     $categories = $this->app->getUserState(_JOOM_OPTION . 'unlockedCategories', [0]);
     $categories = array_unique(array_merge($categories, [$catid]));
     $this->app->setUserState(_JOOM_OPTION . 'unlockedCategories', $categories);
+    $this->ancestorRestrictions = [];
 
     $this->app->triggerEvent('onJoomAfterUnlockCat', [$catid]);
 
@@ -667,9 +760,11 @@ class CategoryModel extends JoomItemModel
       throw new \Exception(Text::_('COM_JOOMGALLERY_ITEM_NOT_LOADED'), 1);
     }
 
-    if(isset($this->item->unpublishedParents))
+    $check = $approved ? 'approval' : 'publication';
+
+    if(isset($this->ancestorRestrictions[$pk][$check]))
     {
-      return $this->item->unpublishedParents;
+      return $this->ancestorRestrictions[$pk][$check];
     }
 
     // Create a new query object.
@@ -706,12 +801,28 @@ class CategoryModel extends JoomItemModel
       $this->setError($e->getMessage());
       $this->component->addLog('Error in getAncestorIsPublished(). Error: ' . $e->getMessage(), 'error', 'jerror');
 
-      return [];
+      throw new \RuntimeException(Text::_('COM_JOOMGALLERY_ERROR_UNAVAILABLE_VIEW'), 500, $e);
     }
 
-    $this->item->unpublishedParents = $list ? $list : [];
+    return $this->ancestorRestrictions[$pk][$check] = $list ?: [];
+  }
 
-    return $this->item->unpublishedParents;
+  /**
+   * Get normalized category IDs unlocked in the current session.
+   *
+   * @param   CMSApplication  $app  Current Joomla application.
+   *
+   * @return  int[]  Positive category IDs in a stable order.
+   *
+   * @since   4.5.0
+   */
+  public static function getUnlockedCategoryIds(CMSApplication $app): array
+  {
+    $unlocked = array_map('intval', (array) $app->getUserState(_JOOM_OPTION . 'unlockedCategories', []));
+    $unlocked = array_values(array_unique(array_filter($unlocked, static fn(int $id): bool => $id > 0)));
+    sort($unlocked, SORT_NUMERIC);
+
+    return $unlocked;
   }
 
   /**
@@ -732,9 +843,11 @@ class CategoryModel extends JoomItemModel
       throw new \Exception(Text::_('COM_JOOMGALLERY_ITEM_NOT_LOADED'), 1);
     }
 
-    if(isset($this->item->protectedParents))
+    $check = 'password';
+
+    if(isset($this->ancestorRestrictions[$pk][$check]))
     {
-      return $this->item->protectedParents;
+      return $this->ancestorRestrictions[$pk][$check];
     }
 
     // Create a new query object.
@@ -751,7 +864,13 @@ class CategoryModel extends JoomItemModel
     $query->where($db->quoteName('level') . ' > 0');
 
     // Select records which are protected and not yet unlocked
-    $query->where('(' . $db->quoteName('password') . ' != ' . $db->quote('') . ' AND ' . $db->quoteName('id') . ' NOT IN (' . implode(',', $this->app->getUserState(_JOOM_OPTION . 'unlockedCategories', [0])) . '))');
+    $unlocked = self::getUnlockedCategoryIds($this->app);
+    $query->where($db->quoteName('password') . ' != ' . $db->quote(''));
+
+    if($unlocked)
+    {
+      $query->whereNotIn($db->quoteName('id'), $unlocked);
+    }
 
     try
     {
@@ -763,12 +882,10 @@ class CategoryModel extends JoomItemModel
       $this->setError($e->getMessage());
       $this->component->addLog('Error in getAncestorIsProtected(). Error: ' . $e->getMessage(), 'error', 'jerror');
 
-      return [];
+      throw new \RuntimeException(Text::_('COM_JOOMGALLERY_ERROR_UNAVAILABLE_VIEW'), 500, $e);
     }
 
-    $this->item->protectedParents = $list ? $list : [];
-
-    return $this->item->protectedParents;
+    return $this->ancestorRestrictions[$pk][$check] = $list ?: [];
   }
 
   /**
@@ -789,9 +906,11 @@ class CategoryModel extends JoomItemModel
       throw new \Exception(Text::_('COM_JOOMGALLERY_ITEM_NOT_LOADED'), 1);
     }
 
-    if(isset($this->item->accessibleParents))
+    $check = 'viewLevel';
+
+    if(isset($this->ancestorRestrictions[$pk][$check]))
     {
-      return $this->item->accessibleParents;
+      return $this->ancestorRestrictions[$pk][$check];
     }
 
     // Get current user
@@ -811,7 +930,8 @@ class CategoryModel extends JoomItemModel
     $query->where($db->quoteName('level') . ' > 0');
 
     // Select records which are not accessible via users view levels
-    $query->where($db->quoteName('access') . ' NOT IN (' . implode(',', $user->getAuthorisedViewLevels()) . ')');
+    $viewLevels = array_map('intval', $user->getAuthorisedViewLevels());
+    $query->whereNotIn($db->quoteName('access'), $viewLevels ?: [0]);
 
     try
     {
@@ -823,11 +943,9 @@ class CategoryModel extends JoomItemModel
       $this->setError($e->getMessage());
       $this->component->addLog('Error in getAncestorIsViewLevel(). Error: ' . $e->getMessage(), 'error', 'jerror');
 
-      return [];
+      throw new \RuntimeException(Text::_('COM_JOOMGALLERY_ERROR_UNAVAILABLE_VIEW'), 500, $e);
     }
 
-    $this->item->accessibleParents = $list ? $list : [];
-
-    return $this->item->accessibleParents;
+    return $this->ancestorRestrictions[$pk][$check] = $list ?: [];
   }
 }

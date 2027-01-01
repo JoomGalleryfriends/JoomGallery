@@ -141,18 +141,28 @@ class HtmlView extends JoomGalleryView
     {
       $candidate = $this->app->input->server->getString('HTTP_REFERER', '');
     }
-    $siteHost      = Uri::getInstance(Uri::root())->getHost();
-    $candidateHost = $candidate ? Uri::getInstance($candidate)->getHost() : '';
-    $isLocal       = $candidate && (!$candidateHost || strcasecmp($candidateHost, $siteHost) === 0);
-    $isImageUrl    = $candidate && (strpos($candidate, 'view=image') !== false || preg_match('#/images/\d+(?:-|/|$)#', $candidate));
+    $candidate        = JoomHelper::getLocalReturnUrl($candidate, Uri::root());
+    $this->originView = 'category';
 
-    if($isLocal && !$isImageUrl)
+    if($candidate !== null)
     {
-      $this->backUrl    = $candidate;
-      $candidatePath    = rtrim(Uri::getInstance($candidate)->getPath(), '/');
-      $this->originView = strpos($candidate, 'view=gallery') !== false || preg_match('#/gallery$#', $candidatePath) ? 'gallery' : 'category';
+      $uri        = Uri::getInstance($candidate);
+      $path       = rtrim($uri->getPath(), '/');
+      $view       = $uri->getVar('view');
+      $isImageUrl = $view === 'image' || preg_match('#/images/\d+(?:-|/|$)#', $path);
+
+      if(!$isImageUrl)
+      {
+        $this->backUrl    = $candidate;
+        $this->originView = $view === 'gallery' || preg_match('#/gallery$#', $path) ? 'gallery' : 'category';
+      }
+      else
+      {
+        $candidate = null;
+      }
     }
-    else
+
+    if($candidate === null)
     {
       $this->backUrl = Route::_('index.php?option=' . _JOOM_OPTION . '&view=category&id=' . (int) $this->item->catid);
     }

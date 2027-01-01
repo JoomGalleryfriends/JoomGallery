@@ -105,10 +105,27 @@ class HtmlView extends JoomGalleryView
     /** @var UserImageModel $model */
     $model = $this->getModel();
 
+    if($this->_layout === 'replace')
+    {
+      $id    = $this->app->getInput()->getInt('id', 0);
+      $image = $model->getReplaceableImage($id);
+
+      if(!$image)
+      {
+        throw new \RuntimeException(Text::_('COM_JOOMGALLERY_ERROR_ACCESS_VIEW'), 403);
+      }
+
+      $this->item = $image;
+    }
     $this->state  = $model->getState();
     $this->params = $model->getParams();
-    $this->item   = $model->getItem();
-    $this->form   = $model->getForm();
+
+    if($this->_layout !== 'replace')
+    {
+      $this->item = $model->getItem();
+    }
+
+    $this->form = $model->getForm();
 
     $config = $this->params['configs'];
 
@@ -144,12 +161,6 @@ class HtmlView extends JoomGalleryView
     }
     elseif($this->_layout == 'replace')
     {
-      if($this->item->id == 0)
-      {
-        $this->component->addLog('View needs an image ID to be loaded.', 'error', 'jerror');
-        throw new \Exception('View needs an image ID to be loaded.', 1);
-      }
-
       $this->categoryTitle = $model->categoryTitle($this->item->catid);
 
       $this->addToolbarReplace();

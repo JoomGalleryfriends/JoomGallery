@@ -10,6 +10,7 @@
   <version>4.5.0</version>
   <description>PLG_FINDER_JOOMGALLERY_XML_DESCRIPTION</description>
   <namespace path="src">Joomgallery\Plugin\Finder\Joomgallery</namespace>
+  <scriptfile>script.php</scriptfile>
 
   <files>
     <folder>language</folder>

@@ -15,6 +15,7 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Controller;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomgallery\Component\Joomgallery\Administrator\Controller\JoomAdminController;
+use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -147,7 +148,20 @@ class ImagesController extends JoomAdminController
    */
   public function recreate()
   {
-    $this->checkToken();
+    if(!$this->app->isClient('administrator') || !$this->getAcl()->checkACL('core.edit', _JOOM_OPTION))
+    {
+      throw new \RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
+    }
+
+    if($this->input->getMethod() !== 'POST')
+    {
+      throw new \RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 405);
+    }
+
+    if(!$this->checkToken('post'))
+    {
+      return;
+    }
 
     $pks  = $this->input->post->get('cid', [], 'array');
     $type = $this->input->post->get('type', 'thumbnail', 'cmd');
@@ -157,6 +171,30 @@ class ImagesController extends JoomAdminController
       if(empty($pks))
       {
         throw new \Exception(Text::_('JERROR_NO_ITEMS_SELECTED'));
+      }
+
+      $variant = JoomHelper::getRecord('imagetype', ['typename' => $type]);
+
+      if(!$variant)
+      {
+        throw new \RuntimeException(Text::_('COM_JOOMGALLERY_ERROR_UNSUPPORTED_IMAGEFILE_TYPE'));
+      }
+
+      $type       = $variant->typename;
+      $imageModel = $this->getModel();
+      $table      = $imageModel->getTable();
+      $imageIds   = [];
+
+      foreach($pks as $pk)
+      {
+        $id = filter_var($pk, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        if($id === false || (!isset($imageIds[$id]) && (!$table->load($id) || !$imageModel->canEdit($table))))
+        {
+          throw new \RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'));
+        }
+
+        $imageIds[$id] = $id;
       }
 
       // Load task definition
@@ -187,7 +225,6 @@ class ImagesController extends JoomAdminController
         }
       }
 
-      ArrayHelper::toInteger($pks);
       $taskModel = $this->factory->createModel('Task', 'Administrator');
       $shortRef  = bin2hex(random_bytes(3));
 
@@ -195,11 +232,9 @@ class ImagesController extends JoomAdminController
         'title'    => Text::sprintf('COM_JOOMGALLERY_TASK_TITLE_GENERATED', $shortRef),
         'type'     => 'joomgalleryTask.recreateImage',
         'taskid'   => $scheduler_id,
-        'state'    => 1,
         'access'   => 1,
         'priority' => 2,
         'note'     => '',
-        'queue'    => implode(',', $pks),
         'params'   => json_encode(
             [
               'type'  => $type,
@@ -208,7 +243,7 @@ class ImagesController extends JoomAdminController
         ),
       ];
 
-      if($taskModel->save($taskData))
+      if($taskModel->queueImageRecreation($taskData, $imageIds, $type))
       {
         $newTaskId = $taskModel->getState('task.id');
 
@@ -260,6 +295,11 @@ class ImagesController extends JoomAdminController
    */
   public function saveOrderAjax()
   {
+    if(!$this->checkToken('post'))
+    {
+      return;
+    }
+
     // Get the input
     $input = Factory::getApplication()->input;
     $pks   = $input->post->get('cid', [], 'array');

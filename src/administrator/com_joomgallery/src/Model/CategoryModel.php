@@ -15,6 +15,7 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Model;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
+use Joomgallery\Component\Joomgallery\Administrator\Table\CategoryTable;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Language\Text;
@@ -73,6 +74,14 @@ class CategoryModel extends JoomAdminModel
     // Object uses for checking edit state permission of image
     $record     = new \stdClass();
     $record->id = $id;
+
+    if(!$this->canManageCategoryRules())
+    {
+      foreach(array_keys(CategoryTable::RULE_FIELDS) as $field)
+      {
+        $form->setFieldAttribute($field, 'filter', 'unset');
+      }
+    }
 
     // Apply filter to exclude child categories
     $children = $form->getFieldAttribute('parent_id', 'children', 'true');
@@ -376,6 +385,54 @@ class CategoryModel extends JoomAdminModel
   }
 
   /**
+   * Check the component permission for managing category and image ACL rules.
+   *
+   * @return  bool  True if the current user may administer JoomGallery permissions.
+   *
+   * @since   4.5.0
+   */
+  public function canManageCategoryRules(): bool
+  {
+    return $this->getAcl()->checkACL('core.admin', _JOOM_OPTION);
+  }
+
+  /**
+   * Validate a changed category thumbnail against its stored source image.
+   *
+   * @param   int  $imageId     Selected image ID.
+   * @param   int  $categoryId  Category being saved.
+   *
+   * @return  bool  True if the image is eligible for this category.
+   *
+   * @since   4.5.0
+   */
+  private function canSetThumbnail(int $imageId, int $categoryId): bool
+  {
+    try
+    {
+      $image = JoomHelper::getRecord('image', $imageId);
+
+      if(!$image || (int) $image->catid !== $categoryId)
+      {
+        return false;
+      }
+
+      if(!$this->app->isClient('site'))
+      {
+        return true;
+      }
+
+      $model = $this->component->getMVCFactory()->createModel('Image', 'Administrator');
+
+      return $model->canReadThumbnailSource($image);
+    }
+    catch (\Exception $e)
+    {
+      return false;
+    }
+  }
+
+  /**
    * Method to save the form data.
    *
    * @param   array   $data  The form data.
@@ -420,8 +477,7 @@ class CategoryModel extends JoomAdminModel
     }
     elseif(!$isCopy && (int) $pk > 0 && $table->load($pk))
     {
-      $allowed = $this->canEdit($table)
-        && ((int) $table->parent_id === $destinationId || $this->canCreate($destination));
+      $allowed = $this->canEdit($table) && ((int) $table->parent_id === $destinationId || $this->canCreate($destination));
     }
 
     if(!$allowed)
@@ -429,6 +485,35 @@ class CategoryModel extends JoomAdminModel
       $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
 
       return false;
+    }
+
+    // A new category, including a copy, cannot reuse a source category's thumbnail.
+    if((int) $pk === 0)
+    {
+      $data['thumbnail'] = 0;
+    }
+    elseif(\array_key_exists('thumbnail', $data))
+    {
+      $thumbnailId = $data['thumbnail'] === '' || $data['thumbnail'] === null
+        ? 0
+        : filter_var($data['thumbnail'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+      if($thumbnailId === false || ($thumbnailId > 0 && $thumbnailId !== (int) $table->thumbnail && !$this->canSetThumbnail($thumbnailId, (int) $pk)))
+      {
+        $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
+
+        return false;
+      }
+
+      $data['thumbnail'] = $thumbnailId;
+    }
+
+    // IDs for ACL assets come from the stored record and table, never the save payload.
+    unset($data['asset_id'], $data['asset_id_image'], $data['_rules'], $data['def_itemtype']);
+
+    if(array_intersect_key($data, CategoryTable::RULE_FIELDS) && !$this->canManageCategoryRules())
+    {
+      $data = array_diff_key($data, CategoryTable::RULE_FIELDS);
     }
 
     // Create tags
@@ -576,14 +661,6 @@ class CategoryModel extends JoomAdminModel
           $this->setError($table->getError());
 
           return false;
-        }
-
-        // Check that there are rules set for new categories
-        // It can happen for users without 'core.admin' permission that there are no rules in the request
-        if($isNew && empty($table->getRules('all')))
-        {
-          $form = $this->getForm();
-          $table->setEmptyRules($form);
         }
 
         // Trigger the before save event.
@@ -819,34 +896,252 @@ class CategoryModel extends JoomAdminModel
   }
 
   /**
-   * Method to save the reordered nested set tree.
-   * First we save the new order values in the lft values of the changed ids.
-   * Then we invoke the table rebuild to implement the new ordering.
+   * Save submitted positions for categories within their existing parent groups.
    *
-   * @param   array    $idArray   An array of primary key ids.
-   * @param   integer  $lftArray  The lft value
+   * @param   array|null  $idArray   Submitted category IDs.
+   * @param   array|null  $lftArray  Proposed positions keyed to the submitted IDs.
    *
-   * @return  boolean  False on failure or error, True otherwise
+   * @return  bool  True if the complete reorder was accepted.
    *
    * @since   4.0.0
    */
   public function saveorder($idArray = null, $lftArray = null)
   {
-    // Get an instance of the table object.
-    $table = $this->getTable();
-
-    if(!$table->saveorder($idArray, $lftArray))
+    if( !\is_array($idArray) || !\is_array($lftArray) || !$idArray ||
+        array_diff_key($idArray, $lftArray) || array_diff_key($lftArray, $idArray)
+      )
     {
-      $this->setError($table->getError());
-      $this->component->addLog($table->getError(), 'error', 'jerror');
+      $this->setError(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'));
 
       return false;
     }
 
-    // Clear the cache
+    $positions = [];
+
+    foreach($idArray as $key => $value)
+    {
+      $id       = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
+      $position = filter_var($lftArray[$key], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+      if($id === false || $position === false || isset($positions[$id]))
+      {
+        $this->setError(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'));
+
+        return false;
+      }
+
+      $positions[$id] = $position;
+    }
+
+    return $this->applyCategoryOrder($positions);
+  }
+
+  /**
+   * Move the selected categories one place within their sibling groups.
+   *
+   * @param   array  $pks    Selected category IDs.
+   * @param   int    $delta  Direction, -1 for up and 1 for down.
+   *
+   * @return  bool  True if the complete reorder was accepted.
+   *
+   * @since   4.5.0
+   */
+  public function reorder($pks, $delta = 0)
+  {
+    $positions = [];
+
+    foreach((array) $pks as $pk)
+    {
+      $id = filter_var($pk, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
+
+      if($id === false || isset($positions[$id]))
+      {
+        $this->setError(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'));
+
+        return false;
+      }
+
+      $positions[$id] = 0;
+    }
+
+    if(!$positions || !\in_array($delta, [-1, 1], true))
+    {
+      $this->setError(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'));
+
+      return false;
+    }
+
+    return $this->applyCategoryOrder($positions, $delta);
+  }
+
+  /**
+   * Authorize all affected siblings and save their canonical nested-set order atomically.
+   *
+   * @param   array  $positions  Submitted positions indexed by category ID.
+   * @param   int    $delta      Legacy move direction, or 0 for explicit positions.
+   *
+   * @return  bool  True if all changes were committed.
+   *
+   * @since   4.5.0
+   */
+  private function applyCategoryOrder(array $positions, int $delta = 0): bool
+  {
+    $table       = $this->getTable();
+    $db          = $table->getDatabase();
+    $denied      = Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED');
+    $transaction = false;
+
+    try
+    {
+      $db->transactionStart(true);
+      $transaction = true;
+
+      // The same transaction protects the sibling snapshot and the table's nested-set rebuild.
+      $query = $db->createQuery()
+        ->select($db->quoteName(['id', 'parent_id', 'lft', 'created_by', 'checked_out']))
+        ->from($db->quoteName(_JOOM_TABLE_CATEGORIES))
+        ->order($db->quoteName(['lft', 'id']));
+      $rows  = $db->setQuery((string) $query . ' FOR UPDATE')->loadObjectList('id');
+
+      if(array_diff_key($positions, $rows))
+      {
+        throw new \RuntimeException($denied);
+      }
+
+      $groups = [];
+
+      foreach($rows as $row)
+      {
+        $groups[(int) $row->parent_id][(int) $row->id] = $row;
+      }
+
+      $idArray  = [];
+      $lftArray = [];
+      $userId   = (int) $this->app->getIdentity()->id;
+
+      foreach($groups as $siblings)
+      {
+        $submitted = array_intersect_key($positions, $siblings);
+
+        if(!$submitted)
+        {
+          continue;
+        }
+
+        $oldOrder = array_keys($siblings);
+        $newOrder = $oldOrder;
+
+        if($delta === 0)
+        {
+          // Break ties by the existing order, including siblings absent from the payload.
+          $oldIndexes = array_flip($oldOrder);
+        usort(
+            $newOrder,
+            static function (int $a, int $b) use ($submitted, $siblings, $oldIndexes): int {
+              return ($submitted[$a] ?? (int) $siblings[$a]->lft) <=> ($submitted[$b] ?? (int) $siblings[$b]->lft)
+                ?: $oldIndexes[$a] <=> $oldIndexes[$b];
+            }
+        );
+        }
+        else
+        {
+          foreach(array_keys($submitted) as $id)
+          {
+            $index     = array_search($id, $newOrder, true);
+            $neighbour = $index + $delta;
+
+            if(!isset($newOrder[$neighbour]))
+            {
+              throw new \RuntimeException(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'));
+            }
+
+            [$newOrder[$index], $newOrder[$neighbour]] = [$newOrder[$neighbour], $newOrder[$index]];
+          }
+        }
+
+        $this->authorizeCategoryOrder($siblings, $submitted, $oldOrder, $newOrder, $userId);
+
+        // Store only valid positions already occupied within this sibling group.
+        foreach($newOrder as $index => $id)
+        {
+          if($id !== $oldOrder[$index])
+          {
+            $idArray[]  = $id;
+            $lftArray[] = (int) $siblings[$oldOrder[$index]]->lft;
+          }
+        }
+      }
+
+      if($idArray && !$table->saveorder($idArray, $lftArray))
+      {
+        throw new \RuntimeException($table->getError() ?: $denied);
+      }
+
+      $db->transactionCommit(true);
+    }
+    catch (\Throwable $e)
+    {
+      if($transaction)
+      {
+        $db->transactionRollback(true);
+      }
+
+      $this->setError($denied);
+      $this->component->addLog($e->getMessage(), 'warning', 'jerror');
+
+      return false;
+    }
+
     $this->cleanCache();
 
     return true;
+  }
+
+  /**
+   * Check submitted categories and every sibling crossed by a change.
+   *
+   * @param   array  $siblings   Stored rows indexed by category ID.
+   * @param   array  $submitted  Submitted IDs and positions in this group.
+   * @param   array  $oldOrder   Sibling IDs in their current order.
+   * @param   array  $newOrder   Sibling IDs in their proposed order.
+   * @param   int    $userId     Current Joomla user ID.
+   *
+   * @return  void
+   *
+   * @since   4.5.0
+   * @throws  \RuntimeException  If an affected category cannot be reordered.
+   */
+  private function authorizeCategoryOrder(array $siblings, array $submitted, array $oldOrder, array $newOrder, int $userId): void
+  {
+    $oldIndexes = array_flip($oldOrder);
+    $intervals  = [];
+
+    foreach($newOrder as $index => $id)
+    {
+      $oldIndex = $oldIndexes[$id];
+
+      if($oldIndex !== $index)
+      {
+        $start             = min($oldIndex, $index);
+        $end               = max($oldIndex, $index) + 1;
+        $intervals[$start] = ($intervals[$start] ?? 0) + 1;
+        $intervals[$end]   = ($intervals[$end] ?? 0) - 1;
+      }
+    }
+
+    $crossed = 0;
+
+    foreach($oldOrder as $index => $id)
+    {
+      $crossed += $intervals[$index] ?? 0;
+      $row      = $siblings[$id];
+
+      if(($crossed > 0 || isset($submitted[$id]))
+        && ($id <= 1 || ((int) $row->checked_out > 0 && (int) $row->checked_out !== $userId) || !$this->canEditState($row)))
+      {
+        throw new \RuntimeException(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'));
+      }
+    }
   }
 
   /**
