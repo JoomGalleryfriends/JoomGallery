@@ -21,7 +21,9 @@ use Joomla\Component\Finder\Administrator\Indexer\Adapter;
 use Joomla\Component\Finder\Administrator\Indexer\Helper;
 use Joomla\Component\Finder\Administrator\Indexer\Indexer;
 use Joomla\Component\Finder\Administrator\Indexer\Result;
+use Joomla\Component\Finder\Administrator\Indexer\Taxonomy;
 use Joomla\Database\DatabaseAwareTrait;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Database\QueryInterface;
 use Joomla\Event\SubscriberInterface;
 use Joomla\Registry\Registry;
@@ -111,6 +113,8 @@ final class JoomImage extends Adapter implements SubscriberInterface
   protected $old_cathidden    = null;
   protected $old_catinhidden  = null;
   protected $old_catexclude   = null;
+  protected $old_catparent    = null;
+  protected $old_catprotected = null;
   protected $old_published    = null;
   protected $old_approved     = null;
   protected $old_hidden       = null;
@@ -143,6 +147,109 @@ final class JoomImage extends Adapter implements SubscriberInterface
           'onFinderAfterSave'           => 'onFinderAfterSave',
         ]
     );
+  }
+
+  /**
+   * Remove stale protected entries before the shared index is rebuilt.
+   *
+   * @return  void
+   *
+   * @since   4.5.0
+   */
+  public function onStartIndex()
+  {
+    if(ComponentHelper::isEnabled($this->extension))
+    {
+      self::purgeRestrictedLinks($this->getDatabase(), $this->indexer);
+    }
+
+    parent::onStartIndex();
+  }
+
+  /**
+   * Remove existing links for images in categories outside the shared index policy.
+   *
+   * @param   DatabaseInterface  $db       Joomla database connection.
+   * @param   Indexer            $indexer  Finder indexer that updates terms and taxonomy maps.
+   *
+   * @return  void
+   *
+   * @since   4.5.0
+   */
+  public static function purgeRestrictedLinks(DatabaseInterface $db, Indexer $indexer): void
+  {
+    $query = $db->createQuery();
+    $url   = $query->concatenate([$db->quote('index.php?option=com_joomgallery&view=image&id='), $db->quoteName('a.id')]);
+    $query->select($db->quoteName('f.link_id'))
+      ->from($db->quoteName('#__joomgallery', 'a'))
+      ->join('LEFT', $db->quoteName('#__joomgallery_categories', 'c'), $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
+      ->join('INNER', $db->quoteName('#__finder_links', 'f'), $db->quoteName('f.url') . ' = ' . $url)
+      ->where('NOT (' . self::getIndexableCategoryCondition($db) . ')');
+
+    $links = $db->setQuery($query)->loadColumn();
+
+    foreach($links as $linkId)
+    {
+      $indexer->remove((int) $linkId, false);
+    }
+
+    if($links)
+    {
+      Taxonomy::removeOrphanNodes();
+    }
+  }
+
+  /**
+   * Build the shared-index category condition for a query with category alias c.
+   *
+   * @param   DatabaseInterface  $db  Joomla database connection.
+   *
+   * @return  string  SQL condition excluding locked categories and their descendants.
+   *
+   * @since   4.5.0
+   */
+  private static function getIndexableCategoryCondition(DatabaseInterface $db): string
+  {
+    $qn        = $db->quoteName(...);
+    $protected = $db->createQuery()
+      ->select('1')
+      ->from($qn('#__joomgallery_categories', 'ancestor'))
+      ->where($qn('ancestor.lft') . ' <= ' . $qn('c.lft'))
+      ->where($qn('ancestor.rgt') . ' >= ' . $qn('c.rgt'))
+      ->where('(' . $qn('ancestor.level') . ' > 0 OR ' . $qn('ancestor.id') . ' = ' . $qn('c.id') . ')')
+      ->where($qn('ancestor.password') . ' <> ' . $db->quote(''));
+
+    return $qn('c.id') . ' IS NOT NULL AND ' . $qn('c.lft') . ' >= 0 AND '
+      . $qn('c.rgt') . ' > ' . $qn('c.lft') . ' AND NOT EXISTS (' . $protected . ')';
+  }
+
+  /**
+   * Reindex an eligible image, or remove its existing link if it is now excluded.
+   *
+   * @param   int  $id  Image ID.
+   *
+   * @return  void
+   *
+   * @since   4.5.0
+   */
+  protected function reindex($id)
+  {
+    if(!$this->setup())
+    {
+      return;
+    }
+
+    $item = $this->getItem($id);
+
+    if(empty($item->id))
+    {
+      $this->remove($id);
+
+      return;
+    }
+
+    $this->index($item);
+    Taxonomy::removeOrphanNodes();
   }
 
   /**
@@ -308,35 +415,16 @@ final class JoomImage extends Adapter implements SubscriberInterface
       $this->reindex($row->id);
     }
 
-    // We only want to handle joomgallery categories here.
-    if($context === 'com_joomgallery.category')
+    if($context === 'com_joomgallery.category' && !$isNew
+      && ((int) $this->old_cataccess !== (int) $row->access
+        || (int) $this->old_catpublished !== (int) $row->published
+        || (int) $this->old_cathidden !== (int) $row->hidden
+        || (int) $this->old_catinhidden !== (int) $row->in_hidden
+        || (int) $this->old_catexclude !== (int) $row->exclude_search
+        || (int) $this->old_catparent !== (int) $row->parent_id
+        || $this->old_catprotected !== ((string) $row->password !== '')))
     {
-      // Save the item type
-      $this->item_type = 'com_joomgallery.category';
-
-      // Check if the access levels are different.
-      if(!$isNew && $this->old_cataccess != $row->access)
-      {
-        $this->categoryAccessChange($row);
-      }
-
-      // Check if published, hidden, in_hidden or hidden from search changed
-      if(!$isNew && ($this->old_catpublished != $row->published || $this->old_cathidden != $row->hidden || $this->old_catinhidden != $row->in_hidden || $this->old_catexclude != $row->exclude_search))
-      {
-        if($row->published == 0 || $row->hidden != 0 || $row->in_hidden != 0 || $row->exclude_search != 0)
-        {
-          // threat the category as if its state has changed to unpublished
-          $value = 0;
-        }
-        else
-        {
-          // threat the category as if its state has changed to published
-          $value = 1;
-        }
-
-        // Process the change.
-        $this->itemStateChange([$row->id], $value, false);
-      }
+      $this->refreshCategoryImages([(int) $row->id]);
     }
   }
 
@@ -421,29 +509,14 @@ final class JoomImage extends Adapter implements SubscriberInterface
 
     $value = \intval($value);
 
-    // We only want to handle the reindexing of joomgallery images.
-    if((str_contains($context, 'com_joomgallery.image') || str_contains($context, 'com_joomgallery.category')) && $value >= 0)
+    if(str_contains($context, 'com_joomgallery.image') && $value >= 0)
     {
-      // Save the item type
-      if(str_contains($context, 'com_joomgallery.image'))
-      {
-        $this->item_type = 'com_joomgallery.image';
-      }
-      else
-      {
-        $this->item_type = 'com_joomgallery.category';
-      }
-
+      $this->item_type = 'com_joomgallery.image';
       $this->itemStateChange($pks, $value);
     }
-
-    // We only want to handle the reindexing of joomgallery categories.
-    if(str_contains($context, 'com_joomgallery.category') && $value >= 0)
+    elseif(str_contains($context, 'com_joomgallery.category'))
     {
-      // Save the item type
-      $this->item_type = 'com_joomgallery.category';
-
-      $this->categoryStateChange($pks, $value);
+      $this->refreshCategoryImages($pks);
     }
 
     // Handle when the plugin is disabled.
@@ -469,25 +542,19 @@ final class JoomImage extends Adapter implements SubscriberInterface
     if(version_compare(JVERSION, '5.0.0', '<'))
     {
       // Joomla 4
-      [$context, $pks, $value] = $event->getArguments();
+      [$context, $pks] = $event->getArguments();
     }
     else
     {
       // Joomla 5 or newer
       $context = $event->getContext();
       $pks     = $event->getPks();
-      $value   = $event->getValue();
     }
 
-    $value = \intval($value);
-
     // We only want to handle joomgallery categories that get changed in the publishing state.
-    if(str_contains($context, 'com_joomgallery.category') && $value >= 0)
+    if(str_contains($context, 'com_joomgallery.category'))
     {
-      // Save the item type
-      $this->item_type = 'com_joomgallery.category';
-
-      $this->categoryStateChange($event->getPks(), $value);
+      $this->refreshCategoryImages($pks);
     }
   }
 
@@ -512,6 +579,18 @@ final class JoomImage extends Adapter implements SubscriberInterface
     }
 
     $item->context = 'com_joomgallery.image';
+
+    // Recheck persisted ancestry in case the category changed after the batch was loaded.
+    $item = $this->getParentCatStates($item);
+
+    if(!empty($item->cat_password_protected))
+    {
+      $this->remove($item->id);
+
+      return;
+    }
+
+    unset($item->cat_password_protected);
 
     // Check tmp state
     if(!\is_null($this->tmp_state['state']))
@@ -562,7 +641,6 @@ final class JoomImage extends Adapter implements SubscriberInterface
 
     // Translate the state.
     $this->tmp   = $item;
-    $this->tmp   = $this->getParentCatStates($this->tmp);
     $item->state = $this->translateState($item->state, $item->cat_state);
     $this->tmp   = null;
 
@@ -662,7 +740,7 @@ final class JoomImage extends Adapter implements SubscriberInterface
       ->join('LEFT', '#__joomgallery_categories AS c ON c.id = a.catid')
       ->join('LEFT', '#__users AS u ON u.id = a.created_by');
 
-    return $query;
+    return $query->where(self::getIndexableCategoryCondition($db));
   }
 
   /**
@@ -731,8 +809,7 @@ final class JoomImage extends Adapter implements SubscriberInterface
       ->select($db->quoteName('published'))
       ->select($db->quoteName('hidden'))
       ->select($db->quoteName('in_hidden'))
-      ->select($db->quoteName('exclude_search'))
-      ->select($db->quoteName('access'))
+      ->select($db->quoteName(['exclude_search', 'access', 'parent_id', 'password']))
       ->from($db->quoteName('#__joomgallery_categories'))
       ->where($db->quoteName('id') . ' = ' . (int) $row->id);
     $db->setQuery($query);
@@ -744,6 +821,8 @@ final class JoomImage extends Adapter implements SubscriberInterface
     $this->old_cathidden    = $states->hidden;
     $this->old_catinhidden  = $states->in_hidden;
     $this->old_catexclude   = $states->exclude_search;
+    $this->old_catparent    = $states->parent_id;
+    $this->old_catprotected = (string) $states->password !== '';
   }
 
   /**
@@ -868,22 +947,6 @@ final class JoomImage extends Adapter implements SubscriberInterface
   {
     $db = $this->getDatabase();
 
-    if($this->item_type == 'com_joomgallery.category')
-    {
-      $this->categoryStateChange($pks, $value, $reindex = true);
-
-      $img_ids = [];
-
-      // Change also the state of all images in each subcategories
-      foreach($pks as $cat_id)
-      {
-        $img_ids = array_unique(array_merge($img_ids, JoomHelper::getImages($cat_id, true, [], true)));
-      }
-
-      // Override category pks with image pks
-      $pks = $img_ids;
-    }
-
     /*
      * The item's published state is tied to the category
      * published state so we need to look up all published states
@@ -919,64 +982,61 @@ final class JoomImage extends Adapter implements SubscriberInterface
   }
 
   /**
-   * Method to update index data on category access level changes
+   * Refresh the shared index after a category or ancestor changes.
    *
-   * @param   array    $pks       A list of primary key ids of the content that has changed state.
-   * @param   integer  $value     The new item state. (0:umpublished,1:published,2:archived,3:not_approved,4:approved,5:not_featured,6:featured)
-   * @param   bool     $reindex   ture, if item should be reindexed [optional]
+   * @param   array  $categoryIds  IDs of the changed categories.
    *
    * @return  void
    *
-   * @since   2.5
+   * @since   4.5.0
    */
-  protected function categoryStateChange($pks, $value, $reindex = true)
+  private function refreshCategoryImages(array $categoryIds): void
   {
-    $db = $this->getDatabase();
+    $categoryIds = array_values(array_unique(array_filter(array_map('intval', $categoryIds))));
 
-    /*
-     * The item's published state is tied to the category
-     * published state so we need to look up all published states
-     * before we change anything.
-     */
-    foreach($pks as $pk)
+    if(!$categoryIds)
     {
-      // create where array out of all subcategories
-      $subcats     = JoomHelper::getCategories($pk, 'children', true, false);
-      $where_array = [];
+      return;
+    }
 
-      foreach($subcats as $cat)
+    $db    = $this->getDatabase();
+    $qn    = $db->quoteName(...);
+    $query = $db->createQuery()
+      ->select($qn('a.id'))
+      ->select('CASE WHEN ' . self::getIndexableCategoryCondition($db) . ' THEN 1 ELSE 0 END AS ' . $qn('indexable'))
+      ->from($qn($this->table, 'a'))
+      ->join('INNER', $qn('#__joomgallery_categories', 'c'), $qn('c.id') . ' = ' . $qn('a.catid'))
+    ->join(
+        'INNER',
+        $qn('#__joomgallery_categories', 'changed'),
+        $qn('changed.lft') . ' <= ' . $qn('c.lft')
+        . ' AND ' . $qn('changed.rgt') . ' >= ' . $qn('c.rgt')
+    )
+      ->whereIn($qn('changed.id'), $categoryIds)
+      ->group($qn(['a.id', 'indexable']))
+      ->order($qn('indexable') . ' ASC');
+    $items = $db->setQuery($query)->loadObjectList();
+
+    $this->item_type = 'com_joomgallery.image';
+    $removed         = false;
+
+    foreach($items as $item)
+    {
+      // Withdraw newly protected content before reindexing the public remainder.
+      if(!(int) $item->indexable)
       {
-        array_push($where_array, 'c.id = ' . (int) $cat->id);
+        $this->remove((int) $item->id, false);
+        $removed = true;
       }
-
-      $query = clone $this->getStateQuery();
-      $query->where($where_array, 'OR');
-
-      // Get the published states.
-      $db->setQuery($query);
-      $items = $db->loadObjectList();
-
-      // Adjust the state for each item within the category.
-      foreach($items as $item)
+      else
       {
-        // Translate the state.
-        $this->tmp     = $item;
-        $indexer_state = $this->translateState($value, $item->cat_state);
-        $this->tmp     = null;
-
-        // Update the item.
-        $this->change($item->id, 'state', $indexer_state);
-        $this->tmp_state['state'] = $indexer_state;
-
-        if($reindex)
-        {
-          // Reindex the item
-          $this->reindex($item->id);
-        }
-
-        // reset the tmp values
-        $this->tmp_state['state'] = null;
+        $this->reindex((int) $item->id);
       }
+    }
+
+    if($removed)
+    {
+      Taxonomy::removeOrphanNodes();
     }
   }
 
@@ -1019,57 +1079,6 @@ final class JoomImage extends Adapter implements SubscriberInterface
   }
 
   /**
-   * Method to update index data on category access level changes
-   *
-   * @param   JTable  $row  A JTable object
-   * @param   bool    $reindex   ture, if item should be reindexed [optional]
-   *
-   * @return  void
-   *
-   * @since   2.5
-   */
-  protected function categoryAccessChange($row, $reindex = true)
-  {
-    // create where array out of all subcategories
-    $subcats     = JoomHelper::getCategories($row, 'children', true, false);
-    $where_array = [];
-
-    foreach($subcats as $catid)
-    {
-      array_push($where_array, 'c.id = ' . (int) $catid);
-    }
-
-    $db = $this->getDatabase();
-
-    $query = clone $this->getStateQuery();
-    $query->where($where_array, 'OR');
-
-    // Get the access level.
-    $db->setQuery($query);
-    $items = $db->loadObjectList();
-
-    // Adjust the access level for each item within the category.
-    foreach($items as $item)
-    {
-      // Set the access level.
-      $temp = max($item->access, $row->access);
-
-      // Update the item.
-      $this->change((int) $item->id, 'access', $temp);
-      $this->tmp_state['access'] = $temp;
-
-      if($reindex)
-      {
-        // Reindex the item
-        $this->reindex($item->id);
-      }
-
-      // reset the tmp values
-      $this->tmp_state['access'] = null;
-    }
-  }
-
-  /**
    * Method to update item object with states from parent categories
    *
    * @param   JTable  $item  A JTable object
@@ -1080,29 +1089,39 @@ final class JoomImage extends Adapter implements SubscriberInterface
    */
   protected function getParentCatStates($item)
   {
-    // get parent cats
-    $parent_cats = JoomHelper::getCategories($item->catid, 'parents', true, false);
+    $db      = $this->getDatabase();
+    $qn      = $db->quoteName(...);
+    $query   = $db->createQuery()
+      ->select($qn(['ancestor.published', 'ancestor.hidden', 'ancestor.exclude_search']))
+    ->select(
+        'CASE WHEN ' . $qn('ancestor.password') . ' <> ' . $db->quote('') . ' THEN 1 ELSE 0 END AS '
+        . $qn('password_protected')
+    )
+      ->from($qn($this->table, 'a'))
+      ->join('INNER', $qn('#__joomgallery_categories', 'c'), $qn('c.id') . ' = ' . $qn('a.catid'))
+    ->join(
+        'INNER',
+        $qn('#__joomgallery_categories', 'ancestor'),
+        $qn('ancestor.lft') . ' <= ' . $qn('c.lft')
+        . ' AND ' . $qn('ancestor.rgt') . ' >= ' . $qn('c.rgt')
+    )
+      ->where($qn('a.id') . ' = ' . (int) $item->id)
+      ->where($qn('c.id') . ' = ' . (int) $item->catid)
+      ->where($qn('c.lft') . ' >= 0 AND ' . $qn('c.rgt') . ' > ' . $qn('c.lft'))
+      ->where('(' . $qn('ancestor.level') . ' > 0 OR ' . $qn('ancestor.id') . ' = ' . $qn('c.id') . ')');
+    $results = $db->setQuery($query)->loadObjectList();
 
-    $where_array = [];
-
-    foreach($parent_cats as $cat)
-    {
-      array_push($where_array, 'id = ' . $cat['id']);
-    }
-
-    $db = $this->getDatabase();
-
-    // get all states of the parent cats
-    $query = $db->getQuery(true);
-    $query->select($db->quoteName(['published', 'hidden','exclude_search']));
-    $query->from($db->quoteName('#__joomgallery_categories'));
-    $query->where($where_array, 'OR');
-    $db->setQuery($query);
-    $results = $db->loadObjectList();
+    // A removed or moved image is no longer safe to index from this snapshot.
+    $item->cat_password_protected = !$results;
 
     // add parent states to item object
     foreach($results as $res)
     {
+      if((int) $res->password_protected === 1)
+      {
+        $item->cat_password_protected = true;
+      }
+
       if($res->hidden != 0)
       {
         // one of the parent categories is hidden
