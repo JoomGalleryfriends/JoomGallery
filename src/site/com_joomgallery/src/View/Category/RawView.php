@@ -78,6 +78,14 @@ class RawView extends AdminRawView
     try
     {
       $path = JoomHelper::getImg($image ?? 0, 'thumbnail', false, false);
+
+      // A configured thumbnail path may never turn this endpoint into an original delivery route.
+      if(!\is_string($path) || $path === '' || ($image && $this->isOriginalImagePath($image, $path)))
+      {
+        $this->outputError(404, $message);
+
+        return;
+      }
     }
     catch (\Exception $e)
     {

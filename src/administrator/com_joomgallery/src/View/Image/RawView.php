@@ -40,7 +40,7 @@ class RawView extends JoomGalleryRawView
   public function display($tpl = null)
   {
     // Get request variables
-    $type   = $this->app->input->get('type', 'thumbnail', 'word');
+    $type   = $this->normalizeDeliveryType($this->app->input->get('type', 'thumbnail', 'word'));
     $id     = $this->app->input->get('id', 0);
     $base64 = $this->app->input->get('base64', 0, 'int');
     $resize = $this->app->input->get('resize', 0, 'int');
@@ -63,6 +63,8 @@ class RawView extends JoomGalleryRawView
     if(!$this->access($id, $type))
     {
       $this->outputError(403, Text::_('COM_JOOMGALLERY_ERROR_ACCESS_VIEW'));
+
+      return;
     }
 
     /** @var ImageModel $model */
@@ -80,20 +82,37 @@ class RawView extends JoomGalleryRawView
     else
     {
       // Take the adapter from the image object
-      $img_obj = $model->getItem();
+      $img_obj = $model->getItem($id);
       $adapter = $img_obj->filesystem;
     }
 
-    // Get image path
-    if(isset($img_obj))
+    // Authorize the resolved variant before opening its storage resource.
+    try
     {
-      $img = $img_obj;
+      $img_path = JoomHelper::getImg($img_obj ?? $id, $type, false, false);
+
+      if(!\is_string($img_path) || $img_path === '')
+      {
+        $this->outputError(404, Text::_('COM_JOOMGALLERY_ERROR_UNAVAILABLE_VIEW'));
+
+        return;
+      }
+
+      $permitted = $this->prepareDelivery($img_obj ?? null, $type, $img_path, $options);
     }
-    else
+    catch (\Exception $e)
     {
-      $img = $id;
+      $this->outputError(404, Text::_('COM_JOOMGALLERY_ERROR_UNAVAILABLE_VIEW'));
+
+      return;
     }
-    $img_path = JoomHelper::getImg($img, $type, false, false);
+
+    if(!$permitted)
+    {
+      $this->outputError(403, Text::_('COM_JOOMGALLERY_ERROR_ACCESS_VIEW'));
+
+      return;
+    }
 
     // Create filesystem service
     $this->component->createFilesystem($adapter);
@@ -106,15 +125,33 @@ class RawView extends JoomGalleryRawView
     catch (InvalidPathException $e)
     {
       $this->outputError(404, $e->getMessage());
+
+      return;
     }
 
-    // Create config service
+    // Reload image settings after filesystem operations and process before sending any bytes.
     $this->component->createConfig('com_joomgallery.image', $id);
 
-    // Postprocessing of the image
-    if(!$this->ppImage($file_info, $resource, $type, $options))
+    try
     {
+      $processed = $this->ppImage($file_info, $resource, $type, $options);
+    }
+    catch (\Throwable $e)
+    {
+      $processed = false;
+      $this->component->addLog($e->getMessage(), 'error', 'jerror');
+    }
+
+    if(!$processed)
+    {
+      if(\is_resource($resource))
+      {
+        fclose($resource);
+      }
+
       $this->outputError(404, 'Error postprocessing the image');
+
+      return;
     }
 
     // Increment hits counter
@@ -148,6 +185,37 @@ class RawView extends JoomGalleryRawView
 
     // Output
     $this->outputResource($resource, $file_info->mime_type, $img_path, $file_info->size);
+  }
+
+  /**
+   * Normalize the requested type before checking image access or resolving the path.
+   *
+   * @param   string  $type  Requested image type.
+   *
+   * @return  string  Delivery image type.
+   *
+   * @since   4.5.0
+   */
+  protected function normalizeDeliveryType(string $type): string
+  {
+    return $type;
+  }
+
+  /**
+   * Authorize the resolved variant and prepare its processing options.
+   *
+   * @param   object|null  $image    Stored image, or null for the placeholder.
+   * @param   string       $type     Delivery image type.
+   * @param   string       $path     Resolved file path.
+   * @param   object       $options  Processing options for the response.
+   *
+   * @return  bool  True if this variant can be delivered.
+   *
+   * @since   4.5.0
+   */
+  protected function prepareDelivery(?object $image, string $type, string $path, object $options): bool
+  {
+    return true;
   }
 
   /**

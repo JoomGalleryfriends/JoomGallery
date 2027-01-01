@@ -14,8 +14,35 @@ namespace Joomgallery\Component\Joomgallery\Administrator\View;
 \defined('_JEXEC') || die;
 // phpcs:enable PSR1.Files.SideEffects
 
+use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
+
 abstract class JoomGalleryRawView extends JoomGalleryView
 {
+  /**
+   * Check whether a variant resolves to the same adapter path as the original.
+   *
+   * @param   object  $image  Stored image record.
+   * @param   string  $path   Resolved variant path on the image's adapter.
+   *
+   * @return  bool  True if the path resolves to the original image.
+   *
+   * @since   4.5.0
+   */
+  protected function isOriginalImagePath(object $image, string $path): bool
+  {
+    $original = JoomHelper::getImg($image, 'original', false, false);
+
+    if(!\is_string($original) || $original === '')
+    {
+      throw new \RuntimeException('Unable to resolve the original image path');
+    }
+
+    $original = trim(str_replace('\\', '/', $original), '/');
+    $path     = trim(str_replace('\\', '/', $path), '/');
+
+    return PHP_OS_FAMILY === 'Windows' ? strcasecmp($path, $original) === 0 : $path === $original;
+  }
+
   /**
    * Send a binary resource to the client.
    *

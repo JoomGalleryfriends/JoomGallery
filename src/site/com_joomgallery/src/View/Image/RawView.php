@@ -14,9 +14,8 @@ namespace Joomgallery\Component\Joomgallery\Site\View\Image;
 \defined('_JEXEC') || die;
 // phpcs:enable PSR1.Files.SideEffects
 
-use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
-use Joomgallery\Component\Joomgallery\Administrator\Model\ImageModel;
 use Joomgallery\Component\Joomgallery\Administrator\View\Image\RawView as AdminRawView;
+use Joomgallery\Component\Joomgallery\Site\Model\ImageModel;
 use Joomla\CMS\Language\Text;
 use Joomla\Registry\Registry;
 
@@ -36,6 +35,53 @@ class RawView extends AdminRawView
   protected $item;
 
   /**
+   * Normalize original aliases before checking the requested variant.
+   *
+   * @param   string  $type  Requested image type.
+   *
+   * @return  string  Canonical delivery image type.
+   *
+   * @since   4.5.0
+   */
+  protected function normalizeDeliveryType(string $type): string
+  {
+    return \in_array(strtolower($type), ['orig', 'original'], true) ? 'original' : $type;
+  }
+
+  /**
+   * Apply the effective download policy to any response that would deliver the original.
+   *
+   * @param   object|null  $image    Stored image, or null for the placeholder.
+   * @param   string       $type     Delivery image type.
+   * @param   string       $path     Resolved file path.
+   * @param   object       $options  Processing options for the response.
+   *
+   * @return  bool  True if this variant can be delivered.
+   *
+   * @since   4.5.0
+   */
+  protected function prepareDelivery(?object $image, string $type, string $path, object $options): bool
+  {
+    if(!$image || ($type !== 'original' && !$this->isOriginalImagePath($image, $path)))
+    {
+      return true;
+    }
+
+    // Path resolution can load the default config, so reload the image's effective settings.
+    $this->component->createConfig('com_joomgallery.image', (int) $image->id);
+    $config = $this->component->getConfig();
+
+    if((int) $config->get('jg_download', 0) !== 1 || !\in_array((int) $config->get('jg_downloadfile', -1), [1, 2], true))
+    {
+      return false;
+    }
+
+    $options->forceWatermark = (int) $config->get('jg_downloadwithwatermark', 1) !== 0;
+
+    return true;
+  }
+
+  /**
    * Postprocessing the image after retrieving the image resource
    *
    * @param   \stdClass    $file_info    Object with file information
@@ -47,38 +93,26 @@ class RawView extends AdminRawView
    */
   public function ppImage(&$file_info, &$resource, $imagetype, $options = null)
   {
-    // Get the current imagetype
-    foreach(JoomHelper::getRecords('imagetypes', $this->component) as $key => $type)
-    {
-      if($type->typename == $imagetype)
-      {
-        $imagetype = $type;
-      }
-    }
+    $config = $this->component->getConfig();
+    $params = new Registry();
 
-    // Get dynamicprocessing params for this imagetype
-    $params = false;
-
-    foreach($this->component->getConfig()->get('jg_dynamicprocessing') as $key => $tmp_param)
+    foreach((array) $config->get('jg_dynamicprocessing', []) as $row)
     {
-      if($tmp_param->jg_imgtypename == $imagetype->typename)
+      if(strcasecmp((string) ($row->jg_imgtypename ?? ''), $imagetype) === 0)
       {
-        $params = new Registry($tmp_param);
+        $params = new Registry($row);
 
         break;
       }
     }
 
-    if($params === false || !$params->get('jg_imgtype', 0))
-    {
-      // Dynamic image processing is deactivated for this imagetype
-      return true;
-    }
+    $dynamic   = (bool) $params->get('jg_imgtype', 0);
+    $orient    = $dynamic && (int) $params->get('jg_imgtypeorinet', 0) === 1;
+    $resize    = $dynamic && $params->get('jg_imgtyperesize', 0) > 0;
+    $watermark = !empty($options->forceWatermark)
+      || ($dynamic && (int) $params->get('jg_imgtypewatermark', 0) === 1 && $config->get('jg_dynamic_watermark', 0));
 
-    // Are there any params set which leads to dynamic processing?
-    if( $params->get('jg_imgtypeorinet', 0) == 1 || $params->get('jg_imgtyperesize', 0) > 0 ||
-        ($params->get('jg_imgtypewatermark', 0) == 1 && $this->component->getConfig()->get('jg_dynamic_watermark', 0))
-      )
+    if($orient || $resize || $watermark)
     {
       // Create the IMGtools service
       $this->component->createIMGtools($this->component->getConfig()->get('jg_imgprocessor'));
@@ -96,7 +130,7 @@ class RawView extends AdminRawView
       }
 
       // Do we need to auto orient?
-      if($params->get('jg_imgtypeorinet', 0) == 1)
+      if($orient)
       {
         // Yes
         if(!$this->component->getIMGtools()->orient())
@@ -112,7 +146,7 @@ class RawView extends AdminRawView
       }
 
       // Need for resize?
-      if($params->get('jg_imgtyperesize', 0) > 0)
+      if($resize)
       {
         // Yes
         if(!$this->component->getIMGtools()->resize(
@@ -135,7 +169,7 @@ class RawView extends AdminRawView
       }
 
       // Need for watermarking?
-      if($params->get('jg_imgtypewatermark', 0) == 1 && $this->component->getConfig()->get('jg_dynamic_watermark', 0))
+      if($watermark)
       {
         // Yes
         if(!$this->component->getIMGtools()->watermark(
@@ -158,18 +192,39 @@ class RawView extends AdminRawView
       }
 
       $img_string = $this->component->getIMGtools()->stream($params->get('jg_imgtypequality', 100), false);
-      $new_size   = getimagesizefromstring($img_string);
+      $this->component->delIMGtools();
+      $new_size   = $img_string !== '' ? @getimagesizefromstring($img_string) : false;
 
-      // Retrieve stream resource from image string
+      if($new_size === false)
+      {
+        return false;
+      }
+
+      // Send only the successfully processed image, including for base64 responses.
       $stream = fopen('php://temp', 'r+');
-      fwrite($stream, $img_string);
-      rewind($stream);
-      $stat = fstat($stream);
+
+      if($stream === false)
+      {
+        return false;
+      }
+
+      if(fwrite($stream, $img_string) !== \strlen($img_string) || !rewind($stream))
+      {
+        fclose($stream);
+
+        return false;
+      }
+
+      if(\is_resource($resource))
+      {
+        fclose($resource);
+      }
 
       // Override file info
-      $file_info->width  = $new_size[0];
-      $file_info->height = $new_size[1];
-      $file_info->size   = $stat['size'];
+      $file_info->width     = $new_size[0];
+      $file_info->height    = $new_size[1];
+      $file_info->size      = \strlen($img_string);
+      $file_info->mime_type = $new_size['mime'];
 
       // Override new, processed resource
       $resource = $stream;
@@ -190,7 +245,6 @@ class RawView extends AdminRawView
   {
     if($id === 'null') return true;
 
-    $loaded = true;
     $access = true;
 
     /** @var ImageModel $model */
@@ -198,28 +252,33 @@ class RawView extends AdminRawView
 
     try
     {
-      $this->item = $model->getItem();
+      $this->item = $model->getItem($id);
+
+      if(!$this->item || (int) $this->item->id !== (int) $id)
+      {
+        return false;
+      }
     }
     catch (\Exception $e)
     {
-      $loaded = false;
+      return false;
     }
 
     // Check if the current user is the owner of the image
-    if($loaded && $type == 'thumbnail' && $this->item->created_by == $this->getCurrentUser()->id)
+    if($type == 'thumbnail' && $this->item->created_by == $this->getCurrentUser()->id)
     {
       // Current user is the owner. Show thumbnails anyway.
       return true;
     }
 
     // Check if category is protected?
-    if($loaded && $model->getCategoryProtected())
+    if($model->getCategoryProtected())
     {
       $access = false;
     }
 
     // Check published state
-    if(!$loaded || !$model->getCategoryPublished() || $this->item->published !== 1 || $this->item->approved !== 1)
+    if(!$model->getCategoryPublished() || $this->item->published !== 1 || $this->item->approved !== 1)
     {
       $access = false;
     }
