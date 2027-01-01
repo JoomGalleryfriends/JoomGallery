@@ -15,6 +15,7 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Model;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
+use Joomgallery\Component\Joomgallery\Administrator\Table\CategoryTable;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Language\Text;
@@ -73,6 +74,14 @@ class CategoryModel extends JoomAdminModel
     // Object uses for checking edit state permission of image
     $record     = new \stdClass();
     $record->id = $id;
+
+    if(!$this->canManageCategoryRules())
+    {
+      foreach(array_keys(CategoryTable::RULE_FIELDS) as $field)
+      {
+        $form->setFieldAttribute($field, 'filter', 'unset');
+      }
+    }
 
     // Apply filter to exclude child categories
     $children = $form->getFieldAttribute('parent_id', 'children', 'true');
@@ -376,6 +385,18 @@ class CategoryModel extends JoomAdminModel
   }
 
   /**
+   * Check the component permission for managing category and image ACL rules.
+   *
+   * @return  bool  True if the current user may administer JoomGallery permissions.
+   *
+   * @since   4.5.0
+   */
+  public function canManageCategoryRules(): bool
+  {
+    return $this->getAcl()->checkACL('core.admin', _JOOM_OPTION);
+  }
+
+  /**
    * Method to save the form data.
    *
    * @param   array   $data  The form data.
@@ -429,6 +450,14 @@ class CategoryModel extends JoomAdminModel
       $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
 
       return false;
+    }
+
+    // IDs for ACL assets come from the stored record and table, never the save payload.
+    unset($data['asset_id'], $data['asset_id_image'], $data['_rules'], $data['def_itemtype']);
+
+    if(array_intersect_key($data, CategoryTable::RULE_FIELDS) && !$this->canManageCategoryRules())
+    {
+      $data = array_diff_key($data, CategoryTable::RULE_FIELDS);
     }
 
     // Create tags
@@ -576,14 +605,6 @@ class CategoryModel extends JoomAdminModel
           $this->setError($table->getError());
 
           return false;
-        }
-
-        // Check that there are rules set for new categories
-        // It can happen for users without 'core.admin' permission that there are no rules in the request
-        if($isNew && empty($table->getRules('all')))
-        {
-          $form = $this->getForm();
-          $table->setEmptyRules($form);
         }
 
         // Trigger the before save event.
