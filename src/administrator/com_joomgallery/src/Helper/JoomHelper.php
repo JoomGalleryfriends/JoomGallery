@@ -43,17 +43,29 @@ class JoomHelper
    * @var array
    */
   public static $content_types = [
-    'category' => _JOOM_TABLE_CATEGORIES,
-    'collection'                             => _JOOM_TABLE_COLLECTIONS,
-    'comment'                                => _JOOM_TABLE_COMMENTS,
-    'config'                                 => _JOOM_TABLE_CONFIGS,
-    'faulty'                                 => _JOOM_TABLE_FAULTIES,
-    'image'                                  => _JOOM_TABLE_IMAGES,
-    'imagetype'                              => _JOOM_TABLE_IMG_TYPES,
-    'tag'                                    => _JOOM_TABLE_TAGS,
-    'task'                                   => _JOOM_TABLE_TASKS,
-    'user'                                   => _JOOM_TABLE_USERS,
-    'vote'                                   => _JOOM_TABLE_VOTES,
+    'category'   => _JOOM_TABLE_CATEGORIES,
+    'collection' => _JOOM_TABLE_COLLECTIONS,
+    'comment'    => _JOOM_TABLE_COMMENTS,
+    'config'     => _JOOM_TABLE_CONFIGS,
+    'faulty'     => _JOOM_TABLE_FAULTIES,
+    'image'      => _JOOM_TABLE_IMAGES,
+    'imagetype'  => _JOOM_TABLE_IMG_TYPES,
+    'tag'        => _JOOM_TABLE_TAGS,
+    'task'       => _JOOM_TABLE_TASKS,
+    'user'       => _JOOM_TABLE_USERS,
+    'vote'       => _JOOM_TABLE_VOTES,
+  ];
+
+  /**
+   * Immediate JoomGallery parents and the columns that reference them.
+   *
+   * @since  4.5.0
+   */
+  private const PARENT_RELATIONSHIPS = [
+    'category' => ['category', 'parent_id'],
+    'image'    => ['category', 'catid'],
+    'comment'  => ['image', 'imgid'],
+    'vote'     => ['image', 'imgid'],
   ];
 
   /**
@@ -349,46 +361,61 @@ class JoomHelper
   }
 
   /**
-   * Returns the id of the parent database record
+   * Return the content type of a record's immediate parent.
    *
-   * @param   string        $name      The name of the record (available: category,image)
-   * @param   int|string    $id        The id of the primary key
+   * @param   string   $name  JoomGallery content type.
    *
-   * @return  int           Parent id of the record on success, false on failure.
+   * @return  string|false  Parent type, or false for a type with no defined parent.
+   *
+   * @since   4.5.0
+   */
+  public static function getParentType(string $name): string|false
+  {
+    return self::PARENT_RELATIONSHIPS[$name][0] ?? false;
+  }
+
+  /**
+   * Return the ID of a record's immediate JoomGallery parent.
+   *
+   * @param   string             $name  JoomGallery content type.
+   * @param   int|string|object  $id    Record ID or already loaded record.
+   *
+   * @return  int|false  Positive parent ID, or false if there is no parent.
    *
    * @since   4.0.0
    */
-  public static function getParent($name, $id)
+  public static function getParent($name, $id): int|false
   {
-    if(!\in_array($name, ['image', 'category']))
+    $column = self::PARENT_RELATIONSHIPS[$name][1] ?? null;
+
+    if($column === null)
     {
-      self::getComponent()->addLog(Text::_('COM_JOOMGALLERY_ERROR_INVALID_CONTENT_TYPE'), 'error', 'jerror');
-      throw new \Exception(Text::_('COM_JOOMGALLERY_ERROR_INVALID_CONTENT_TYPE'));
+      return false;
     }
 
-    $id = \intval($id);
-
-    // We got a record id
-    if(is_numeric($id) && $id > 0)
+    if(\is_object($id) && isset($id->{$column}))
     {
-      $db    = Factory::getContainer()->get(DatabaseInterface::class);
-      $query = $db->getQuery(true);
+      $parentId = (int) $id->{$column};
 
-      // Get selector id
-      $parent_id = ($name == 'category') ? 'parent_id' : 'catid';
+      return $parentId > 0 ? $parentId : false;
+    }
 
-      // Create query
-      $query
-      ->select($db->quoteName($parent_id))
+    $id = (int) (\is_object($id) ? ($id->id ?? 0) : $id);
+
+    if($id <= 0)
+    {
+      return false;
+    }
+
+    $db    = Factory::getContainer()->get(DatabaseInterface::class);
+    $query = $db->getQuery(true)
+      ->select($db->quoteName($column))
       ->from($db->quoteName(self::$content_types[$name]))
       ->where($db->quoteName('id') . ' = ' . $id);
+    $db->setQuery($query);
+    $parentId = (int) $db->loadResult();
 
-      $db->setQuery($query);
-
-      return $db->loadResult();
-    }
-
-    return false;
+    return $parentId > 0 ? $parentId : false;
   }
 
   /**
@@ -410,8 +437,6 @@ class JoomHelper
     {
       self::getComponent()->addLog('Please provide an available name of the record type.', 'error', 'jerror');
       throw new \Exception('Please provide an available name of the record type.');
-
-      return false;
     }
 
     // Get the JoomgalleryComponent object if needed
@@ -1206,9 +1231,9 @@ class JoomHelper
   public static function getRecordIDbyAliasOrFilename($record, $name)
   {
     $tables = [
-      'category' => _JOOM_TABLE_CATEGORIES,
-      'image'             => _JOOM_TABLE_IMAGES,
-      'imagetype'         => _JOOM_TABLE_IMG_TYPES,
+      'category'   => _JOOM_TABLE_CATEGORIES,
+      'image'      => _JOOM_TABLE_IMAGES,
+      'imagetype'  => _JOOM_TABLE_IMG_TYPES,
     ];
 
     // Does imagetype support alias
@@ -1216,8 +1241,6 @@ class JoomHelper
     {
       self::getComponent()->addLog('Record does not support alias.', 'error', 'jerror');
       throw new \Exception('Record does not support alias.');
-
-      return false;
     }
 
     // Get alias row name
@@ -1265,8 +1288,7 @@ class JoomHelper
       return $result;
     }
 
-
-      return false;
+    return false;
   }
 
   /**
@@ -1704,7 +1726,7 @@ class JoomHelper
     // List of irregular words
     $irregularWords = [
       'child' => 'children', 'man' => 'men', 'woman' => 'women', 'tooth' => 'teeth',
-      'foot'                   => 'feet', 'person' => 'people', 'mouse' => 'mice',
+      'foot' => 'feet', 'person' => 'people', 'mouse' => 'mice',
     ];
 
     // If the word is in the irregular list, return the plural form

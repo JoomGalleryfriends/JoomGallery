@@ -130,9 +130,9 @@ class CategoryTable extends MultipleAssetsTable implements VersionableTableInter
   {
     // Rule edits are pending changes for a single record.
     $this->_rules = [];
-    $res = parent::load($keys, $reset);
-    $comp = Factory::getApplication('administrator')->bootComponent(_JOOM_OPTION);
-    $user = $comp->getMVCFactory()->getIdentity();
+    $res          = parent::load($keys, $reset);
+    $comp         = Factory::getApplication('administrator')->bootComponent(_JOOM_OPTION);
+    $user         = $comp->getMVCFactory()->getIdentity();
     $comp->createAccess();
 
     // Get all unlocked categories of this user from session
@@ -317,7 +317,7 @@ class CategoryTable extends MultipleAssetsTable implements VersionableTableInter
 
     // Track both assets, even on ordinary edits and moves. A null entry preserves
     // the stored rules, or lets Joomla initialize an asset with inherited rules.
-    $assets = array_fill_keys(self::RULE_FIELDS, null);
+    $assets       = array_fill_keys(self::RULE_FIELDS, null);
     $this->_rules = array_replace($assets, array_intersect_key($this->_rules ?? [], $assets));
 
     return parent::store($updateNulls);
