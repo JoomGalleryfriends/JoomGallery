@@ -15,6 +15,7 @@ namespace Joomgallery\Component\Joomgallery\Site\Model;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Multilanguage;
@@ -807,6 +808,24 @@ class CategoryModel extends JoomItemModel
   }
 
   /**
+   * Get normalized category IDs unlocked in the current session.
+   *
+   * @param   CMSApplication  $app  Current Joomla application.
+   *
+   * @return  int[]  Positive category IDs in a stable order.
+   *
+   * @since   4.5.0
+   */
+  public static function getUnlockedCategoryIds(CMSApplication $app): array
+  {
+    $unlocked = array_map('intval', (array) $app->getUserState(_JOOM_OPTION . 'unlockedCategories', []));
+    $unlocked = array_values(array_unique(array_filter($unlocked, static fn(int $id): bool => $id > 0)));
+    sort($unlocked, SORT_NUMERIC);
+
+    return $unlocked;
+  }
+
+  /**
    * Get a list of parent categories that are are protected
    *
    * @return  array  List of all parents that are protected
@@ -845,7 +864,7 @@ class CategoryModel extends JoomItemModel
     $query->where($db->quoteName('level') . ' > 0');
 
     // Select records which are protected and not yet unlocked
-    $unlocked = array_map('intval', $this->app->getUserState(_JOOM_OPTION . 'unlockedCategories', []));
+    $unlocked = self::getUnlockedCategoryIds($this->app);
     $query->where($db->quoteName('password') . ' != ' . $db->quote(''));
 
     if($unlocked)

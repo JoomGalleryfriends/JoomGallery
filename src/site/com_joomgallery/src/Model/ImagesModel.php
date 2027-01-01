@@ -15,6 +15,7 @@ namespace Joomgallery\Component\Joomgallery\Site\Model;
 // phpcs:enable PSR1.Files.SideEffects
 
 use Joomgallery\Component\Joomgallery\Administrator\Model\ImagesModel as AdminImagesModel;
+use Joomla\Database\QueryInterface;
 
 /**
  * Model to get a list of image records.
@@ -105,8 +106,94 @@ class ImagesModel extends AdminImagesModel
   protected function getListQuery()
   {
     $query = parent::getListQuery();
+    $this->applyGalleryCategoryVisibility($query);
 
     return $query;
+  }
+
+  /**
+   * Apply the gallery visibility rule to the unpaginated count query as well.
+   *
+   * @return  QueryInterface  Query returning the visible image IDs.
+   *
+   * @since   4.5.0
+   */
+  protected function getCountListQuery()
+  {
+    $query = parent::getCountListQuery();
+    $this->applyGalleryCategoryVisibility($query);
+
+    return $query;
+  }
+
+  /**
+   * Include the session's category unlocks in gallery list and count cache keys.
+   *
+   * @param   string  $id  Additional identifier for the cached result.
+   *
+   * @return  string  List model cache identifier.
+   *
+   * @since   4.5.0
+   */
+  protected function getStoreId($id = '')
+  {
+    return parent::getStoreId($id . ':' . serialize($this->getState('filter.gallery.unlockedCategories')));
+  }
+
+  /**
+   * Exclude images in unavailable categories or under any restricted ancestor.
+   *
+   * @param   QueryInterface  $query  Image query with the category table already joined.
+   *
+   * @return  void
+   *
+   * @since   4.5.0
+   */
+  private function applyGalleryCategoryVisibility(QueryInterface $query): void
+  {
+    $unlocked = $this->getState('filter.gallery.unlockedCategories');
+
+    // Other image lists, such as the user's management list, have their own policy.
+    if(!\is_array($unlocked))
+    {
+      return;
+    }
+
+    $viewLevels = array_map('intval', (array) $this->getState('filter.access'));
+
+    if(!$viewLevels)
+    {
+      $query->where('1 = 0');
+
+      return;
+    }
+
+    $db       = $this->getDatabase();
+    $qn       = $db->quoteName(...);
+    $locked   = $qn('ancestor.password') . ' <> ' . $db->quote('');
+    $unlocked = array_map('intval', $unlocked);
+
+    if($unlocked)
+    {
+      $locked .= ' AND ' . $qn('ancestor.id') . ' NOT IN (' . implode(',', $unlocked) . ')';
+    }
+
+    // Test the category and its ancestors in one correlated query, before pagination.
+    $restricted = $db->createQuery()
+      ->select('1')
+      ->from($qn(_JOOM_TABLE_CATEGORIES, 'ancestor'))
+      ->where($qn('ancestor.lft') . ' <= ' . $qn('category.lft'))
+      ->where($qn('ancestor.rgt') . ' >= ' . $qn('category.rgt'))
+      ->where('(' . $qn('ancestor.level') . ' > 0 OR ' . $qn('ancestor.id') . ' = ' . $qn('category.id') . ')')
+    ->where(
+        '(' . $qn('ancestor.published') . ' <> 1 OR ' . $qn('ancestor.access') . ' NOT IN ('
+        . implode(',', $viewLevels) . ') OR (' . $locked . '))'
+    );
+
+    $query->where($qn('category.id') . ' IS NOT NULL')
+      ->where($qn('category.lft') . ' >= 0')
+      ->where($qn('category.rgt') . ' > ' . $qn('category.lft'))
+      ->where('NOT EXISTS (' . $restricted . ')');
   }
 
   /**

@@ -113,6 +113,7 @@ final class Joomgallery extends CMSPlugin implements SubscriberInterface, Dispat
     {
       return [
         'onContentCleanCache'  => ['onContentCleanCache', Priority::NORMAL],
+        'onPageCacheSetCaching' => ['onPageCacheSetCaching', Priority::NORMAL],
         'onContentPrepareForm' => ['onContentPrepareForm', Priority::NORMAL],
         'onContentPrepareData' => ['onContentPrepareData', Priority::NORMAL],
         'onUserAfterSave'      => ['onUserAfterSave', Priority::NORMAL],
@@ -123,6 +124,26 @@ final class Joomgallery extends CMSPlugin implements SubscriberInterface, Dispat
 
 
       return [];
+  }
+
+  /**
+   * Exclude gallery listings from Joomla's shared HTML page cache.
+   *
+   * @param   ResultAwareInterface  $event  The page cache decision event.
+   *
+   * @return  void
+   *
+   * @since   4.5.0
+   */
+  public function onPageCacheSetCaching(ResultAwareInterface $event): void
+  {
+    $app   = $this->getApplication();
+    $input = $app->getInput();
+
+    if($app->isClient('site') && $input->getCmd('option') === 'com_joomgallery' && $input->getCmd('view') === 'gallery')
+    {
+      $event->addResult(false);
+    }
   }
 
   /**

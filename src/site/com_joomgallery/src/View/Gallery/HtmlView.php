@@ -54,6 +54,9 @@ class HtmlView extends JoomGalleryView
    */
   public function display($tpl = null)
   {
+    // The list can contain images unlocked only for the current visitor.
+    $this->app->setHeader('Cache-Control', 'private, no-store', true);
+
     /** @var GalleryModel $model */
     $model = $this->getModel();
 
