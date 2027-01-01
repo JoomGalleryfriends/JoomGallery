@@ -1119,6 +1119,76 @@ class JoomHelper
   }
 
   /**
+   * Resolve a return URL to a browser path within the current Joomla site.
+   *
+   * @param   string  $url       Return URL from the request or referrer.
+   * @param   string  $siteRoot  Absolute site root URL, including any installation directory.
+   *
+   * @return  string|null  Local absolute path with optional query and fragment.
+   *
+   * @since   4.5.0
+   */
+  public static function getLocalReturnUrl(string $url, string $siteRoot): ?string
+  {
+    $url = html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+    if($url === '' || preg_match('/[\x00-\x20\x7f]/', $url) || str_contains($url, '\\') || str_starts_with($url, '//'))
+    {
+      return null;
+    }
+
+    $target = parse_url($url);
+    $site   = parse_url($siteRoot);
+
+    if($target === false || !isset($site['scheme'], $site['host']) || isset($target['user']) || isset($target['pass']))
+    {
+      return null;
+    }
+
+    $siteScheme = strtolower($site['scheme']);
+    $sitePath   = rtrim($site['path'] ?? '', '/');
+    $path       = $target['path'] ?? '';
+
+    if(isset($target['scheme']) || isset($target['host']))
+    {
+      $scheme = strtolower($target['scheme'] ?? '');
+
+      if(!\in_array($scheme, ['http', 'https'], true) || $scheme !== $siteScheme
+        || strcasecmp($target['host'] ?? '', $site['host']) !== 0)
+      {
+        return null;
+      }
+
+      $defaultPort = $scheme === 'https' ? 443 : 80;
+
+      if(($target['port'] ?? $defaultPort) !== ($site['port'] ?? $defaultPort))
+      {
+        return null;
+      }
+
+      $path = $path ?: '/';
+    }
+    elseif(!str_starts_with($path, '/'))
+    {
+      $path = $sitePath . '/' . $path;
+    }
+
+    $decodedPath = rawurldecode($path);
+
+    if(str_starts_with($decodedPath, '//') || str_contains($decodedPath, '\\')
+      || preg_match('~(?:^|/)\.{1,2}(?:/|$)|[\x00-\x1f\x7f]~', $decodedPath)
+      || ($sitePath !== '' && $path !== $sitePath && !str_starts_with($path, $sitePath . '/')))
+    {
+      return null;
+    }
+
+    $query    = isset($target['query']) ? '?' . $target['query'] : '';
+    $fragment = isset($target['fragment']) ? '#' . $target['fragment'] : '';
+
+    return $path . $query . $fragment;
+  }
+
+  /**
    * Get the route to a site item view.
    *
    * @param   string   $type      Name of the content type.
