@@ -27,6 +27,8 @@ use Joomla\CMS\Router\Route;
  */
 class UserimagesController extends AdminImagesController // FormController
 {
+  protected const SITE_TASKS = ['publish', 'unpublish', 'featured', 'unfeatured', 'delete', 'checkin', 'saveorderajax'];
+
   use RoutingTrait;
 
   /**

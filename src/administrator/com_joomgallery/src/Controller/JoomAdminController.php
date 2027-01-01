@@ -16,6 +16,7 @@ namespace Joomgallery\Component\Joomgallery\Administrator\Controller;
 
 use Joomgallery\Component\Joomgallery\Administrator\Service\Access\AccessInterface;
 use Joomla\CMS\Application\CMSApplication;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\AdminController as BaseAdminController;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
@@ -57,6 +58,20 @@ class JoomAdminController extends BaseAdminController
    * @since  4.0.0
    */
   protected $context;
+
+  /**
+   * Tasks exposed by a controller that inherits admin actions on the site.
+   *
+   * @since  4.5.0
+   */
+  protected const SITE_TASKS = [];
+
+  /**
+   * Maximum selected items in an interactive controller batch.
+   *
+   * @since  4.5.0
+   */
+  private const MAX_BATCH_ITEMS = 100;
 
   /**
    * Constructor.
@@ -108,6 +123,40 @@ class JoomAdminController extends BaseAdminController
    */
   public function execute($task)
   {
+    if($this->app->isClient('site'))
+    {
+      $task = strtolower((string) $task);
+
+      if(!\in_array($task, static::SITE_TASKS, true))
+      {
+        throw new \RuntimeException(Text::sprintf('JLIB_APPLICATION_ERROR_TASK_NOT_FOUND', $task), 404);
+      }
+
+      // TUS negotiates its own HTTP methods; the list actions accept form POSTs.
+      if($task !== 'tusupload' && $this->input->getMethod() !== 'POST')
+      {
+        throw new \RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 405);
+      }
+    }
+
+    $taskName = strtolower((string) $task);
+    $method   = $this->taskMap[$taskName] ?? $this->taskMap['__default'] ?? null;
+
+    if($taskName !== 'tusupload' && $method !== null && strtolower($method) !== 'display')
+    {
+      // Some tasks read POST input directly, while others use combined request input.
+      $posted   = $this->input->post->get('cid', [], 'array');
+      $selected = $this->input->get('cid', [], 'array');
+
+      if(max(\count($posted), \count($selected)) > self::MAX_BATCH_ITEMS)
+      {
+        throw new \RuntimeException(
+            Text::sprintf('COM_JOOMGALLERY_ERROR_BATCH_ITEM_LIMIT', self::MAX_BATCH_ITEMS),
+            400
+        );
+      }
+    }
+
     // Switch for TUS server
     if($task === 'tusupload')
     {

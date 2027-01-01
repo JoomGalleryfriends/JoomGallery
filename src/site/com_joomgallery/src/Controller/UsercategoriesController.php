@@ -25,6 +25,8 @@ use Joomla\CMS\Router\Route;
  */
 class UsercategoriesController extends AdminCategoriesController
 {
+  protected const SITE_TASKS = ['publish', 'unpublish', 'delete', 'checkin', 'saveorderajax', 'saveorder', 'orderup', 'orderdown', 'reorder'];
+
   use RoutingTrait;
 
   /**

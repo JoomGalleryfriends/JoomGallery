@@ -1021,7 +1021,7 @@ class ImageModel extends JoomAdminModel
    */
   public function changeState(&$pks, $type = 'publish', $value = 1)
   {
-    $user    = Factory::getContainer()->get(UserFactoryInterface::class);
+    $user    = Factory::getApplication()->getIdentity();
     $table   = $this->getTable();
     $pks     = (array) $pks;
     $context = $this->option . '.' . $this->name . '.' . $type;

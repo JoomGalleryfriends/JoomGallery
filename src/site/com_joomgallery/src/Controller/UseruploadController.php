@@ -24,6 +24,8 @@ use Joomgallery\Component\Joomgallery\Administrator\Controller\JoomAdminControll
  */
 class UseruploadController extends JoomAdminController
 {
+  protected const SITE_TASKS = ['tusupload'];
+
   /**
    * Constructor.
    *
