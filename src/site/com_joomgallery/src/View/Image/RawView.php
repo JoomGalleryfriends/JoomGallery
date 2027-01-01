@@ -193,7 +193,7 @@ class RawView extends AdminRawView
 
       $img_string = $this->component->getIMGtools()->stream($params->get('jg_imgtypequality', 100), false);
       $this->component->delIMGtools();
-      $new_size   = $img_string !== '' ? @getimagesizefromstring($img_string) : false;
+      $new_size = $img_string !== '' ? @getimagesizefromstring($img_string) : false;
 
       if($new_size === false)
       {

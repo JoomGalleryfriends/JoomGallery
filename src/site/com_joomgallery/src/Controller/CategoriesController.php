@@ -66,10 +66,12 @@ class CategoriesController extends FormController
     }
 
     // Get the model
-    $model = $this->getModel('Categoryform', 'Site');
+    $model = $this->getModel('Category', 'Administrator');
 
-    // Save the ordering
-    $model->saveorder($pks, $order);
+    if($model->saveorder($pks, $order))
+    {
+      echo '1';
+    }
 
     // Close the application
     $this->app->close();
