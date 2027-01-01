@@ -397,6 +397,42 @@ class CategoryModel extends JoomAdminModel
   }
 
   /**
+   * Validate a changed category thumbnail against its stored source image.
+   *
+   * @param   int  $imageId     Selected image ID.
+   * @param   int  $categoryId  Category being saved.
+   *
+   * @return  bool  True if the image is eligible for this category.
+   *
+   * @since   4.5.0
+   */
+  private function canSetThumbnail(int $imageId, int $categoryId): bool
+  {
+    try
+    {
+      $image = JoomHelper::getRecord('image', $imageId);
+
+      if(!$image || (int) $image->catid !== $categoryId)
+      {
+        return false;
+      }
+
+      if(!$this->app->isClient('site'))
+      {
+        return true;
+      }
+
+      $model = $this->component->getMVCFactory()->createModel('Image', 'Administrator');
+
+      return $model->canReadThumbnailSource($image);
+    }
+    catch (\Exception $e)
+    {
+      return false;
+    }
+  }
+
+  /**
    * Method to save the form data.
    *
    * @param   array   $data  The form data.
@@ -441,8 +477,7 @@ class CategoryModel extends JoomAdminModel
     }
     elseif(!$isCopy && (int) $pk > 0 && $table->load($pk))
     {
-      $allowed = $this->canEdit($table)
-        && ((int) $table->parent_id === $destinationId || $this->canCreate($destination));
+      $allowed = $this->canEdit($table) && ((int) $table->parent_id === $destinationId || $this->canCreate($destination));
     }
 
     if(!$allowed)
@@ -450,6 +485,27 @@ class CategoryModel extends JoomAdminModel
       $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
 
       return false;
+    }
+
+    // A new category, including a copy, cannot reuse a source category's thumbnail.
+    if((int) $pk === 0)
+    {
+      $data['thumbnail'] = 0;
+    }
+    elseif(\array_key_exists('thumbnail', $data))
+    {
+      $thumbnailId = $data['thumbnail'] === '' || $data['thumbnail'] === null
+        ? 0
+        : filter_var($data['thumbnail'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+      if($thumbnailId === false || ($thumbnailId > 0 && $thumbnailId !== (int) $table->thumbnail && !$this->canSetThumbnail($thumbnailId, (int) $pk)))
+      {
+        $this->setError(Text::_('JLIB_APPLICATION_ERROR_SAVE_NOT_PERMITTED'));
+
+        return false;
+      }
+
+      $data['thumbnail'] = $thumbnailId;
     }
 
     // IDs for ACL assets come from the stored record and table, never the save payload.

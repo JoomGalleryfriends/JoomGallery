@@ -230,6 +230,27 @@ class ImageModel extends JoomAdminModel
   }
 
   /**
+   * Check whether a stored image can be used as a public-facing category thumbnail.
+   *
+   * @param   object  $image  Stored image record.
+   *
+   * @return  bool  True if the current visitor can view the image and its category.
+   *
+   * @since   4.5.0
+   */
+  public function canReadThumbnailSource(object $image): bool
+  {
+    try
+    {
+      return !empty($image->id) && $this->canReadItemCopySource($image, 'image');
+    }
+    catch (\Exception $e)
+    {
+      return false;
+    }
+  }
+
+  /**
    * Method to get a single record.
    *
    * @param   integer|array  $pk  The id of the primary key or array(fieldname => value)

@@ -14,6 +14,7 @@ namespace Joomgallery\Component\Joomgallery\Site\Model;
 \defined('_JEXEC') || die;
 // phpcs:enable PSR1.Files.SideEffects
 
+use Joomgallery\Component\Joomgallery\Administrator\Helper\JoomHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Multilanguage;
@@ -220,6 +221,52 @@ class CategoryModel extends JoomItemModel
     }
 
     return null;
+  }
+
+  /**
+   * Resolve and authorize a fixed or random category thumbnail image.
+   *
+   * @param   object  $category    Stored category or category list row.
+   * @param   bool    $allowRandom  Whether to select a random image when no thumbnail is set.
+   *
+   * @return  object|null  Authorized image, or null to use the placeholder.
+   *
+   * @since   4.5.0
+   */
+  public function getThumbnailImage(object $category, bool $allowRandom): ?object
+  {
+    try
+    {
+      $imageId = (int) ($category->thumbnail ?? 0);
+      $fixed   = $imageId > 0;
+
+      if(!$fixed && $allowRandom)
+      {
+        $includeChildren = $this->component->getConfig()->get('jg_category_view_subcategories_random_subimages', 0, 'int');
+        $imageId         = JoomHelper::getRndImageID($category, $includeChildren);
+      }
+
+      if($imageId <= 0)
+      {
+        return null;
+      }
+
+      $image = JoomHelper::getRecord('image', $imageId);
+
+      // A fixed thumbnail belongs to the category. Random picks may include child categories.
+      if(!$image || ($fixed && (int) $image->catid !== (int) $category->id))
+      {
+        return null;
+      }
+
+      $model = $this->component->getMVCFactory()->createModel('Image', 'Administrator');
+
+      return $model->canReadThumbnailSource($image) ? $image : null;
+    }
+    catch (\Exception $e)
+    {
+      return null;
+    }
   }
 
   /**
