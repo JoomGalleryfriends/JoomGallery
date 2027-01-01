@@ -264,10 +264,12 @@ class RawView extends AdminRawView
       return false;
     }
 
-    // Check if the current user is the owner of the image
-    if($type == 'thumbnail' && $this->item->created_by == $this->getCurrentUser()->id)
+    $user   = $this->getCurrentUser();
+    $userId = (int) $user->id;
+
+    // Only authenticated owners qualify for the thumbnail preview exception.
+    if($type === 'thumbnail' && !$user->guest && $userId > 0 && (int) $this->item->created_by === $userId)
     {
-      // Current user is the owner. Show thumbnails anyway.
       return true;
     }
 
@@ -284,7 +286,7 @@ class RawView extends AdminRawView
     }
 
     // Check access view level
-    if(!$model->getCategoryAccess() || !\in_array($this->item->access, $this->getCurrentUser()->getAuthorisedViewLevels()))
+    if(!$model->getCategoryAccess() || !\in_array($this->item->access, $user->getAuthorisedViewLevels()))
     {
       $access = false;
     }
